@@ -155,3 +155,19 @@ def test_a_training_crash_reaches_the_writers_and_the_report(tmp_path):
     assert entry["failed_at"] == "training" and jobs.error_line(entry["error"]) == "KeyError: 'site_pos'"
     section = "\n".join(report.lines(controller, view, reason)).split("## Runs without a score", 1)[1]
     assert "KeyError: 'site_pos'" in section
+
+
+def test_a_slot_without_a_design_is_not_shown_to_the_writers(tmp_path):
+    """A failed writer call (no candidate) must not reach later writers' `recent`: a provider refusal message read as
+    if it were about the writer's own slot made later writers refuse in turn."""
+    folder = search(tmp_path, budget__evaluations=6, evaluation__allowance=150, baseline__mode="skip", audit__reviews="none")
+    agents = Recording(folder)
+    controller = Controller(folder, "t", poll=0.2, agent_backend=agents)
+    controller.store.append("runs", {"id": "R1", "candidate": None, "purpose": "not_run", "charge": 0.0, "period": 0,
+                                     "seed": None, "history": {"lineage": None, "mode": "new", "move": None, "call": None},
+                                     "performance": {"status": "not_run", "reason": "writer call failed: safeguards flagged this session"}})
+    controller.run(max_seconds=60)
+    assert agents.shown, "no writer was called"
+    for context in agents.shown:
+        assert all("safeguards" not in str(e.get("reason")) for e in context["recent"])
+        assert all(e.get("candidate") for e in context["recent"] if e.get("status") == "not_run")

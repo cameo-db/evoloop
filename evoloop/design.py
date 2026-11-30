@@ -276,7 +276,11 @@ class Designer:
             elif cand["provisional"] is None:
                 row["failed"] += 1
         recent = []
-        for run in sorted(view.ended(), key=lambda r: r["t"] if "t" in r else 0)[-(4 if level == "minimal" else 10):]:
+        # A slot that never produced a design (the writer call failed or returned nothing) is left out: it says
+        # nothing about any design, and its reason (for instance a provider's refusal message) read by the next
+        # writer as if it were about its own slot made later writers refuse in turn.
+        shown_runs = [r for r in view.ended() if not (r["performance"].get("status") == "not_run" and not r.get("candidate"))]
+        for run in sorted(shown_runs, key=lambda r: r["t"] if "t" in r else 0)[-(4 if level == "minimal" else 10):]:
             perf = run["performance"]
             recent.append({"run": run["id"], "candidate": run.get("candidate"), "move": run["history"].get("move"),
                            "change": run["history"].get("change_summary"), "status": perf.get("status"),
