@@ -525,6 +525,9 @@ class Controller:
                 diag.get("error") if diag else None) or ("no result.json (exit %s)" % told.get("exit")), log=jobs.tail(out))
             if stopped:
                 perf["status"] = "not_run"   # the person's stop, not the design's failure
+            else:   # a crash in training goes to the writers too: the traceback, else the adapter's own error message
+                perf["error"] = jobs.excerpt(out, os.path.join(self.run_dir, "work", run["id"])) or (
+                    str(diag.get("error"))[:1500] if diag and diag.get("error") else "")
         ended = time.time()
         try:   # a job can start and end between two looks at the queue: its own records give the times
             with open(os.path.join(out, "starts.jsonl"), "r", encoding="utf-8") as handle:

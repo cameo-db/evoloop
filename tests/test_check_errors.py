@@ -119,9 +119,39 @@ def test_a_failed_quick_check_reaches_the_writers_and_the_report(tmp_path):
         assert jobs.error_line(error) == "KeyError: 'nuc_cov'", error
         assert 'File "adapter/bad_check.py"' in error and controller.run_dir not in error
     # The writers called after the first failure were shown it, once however many designs raised it.
-    later = [c for c in agents.shown if c.get("quick_check_failures")]
-    assert later and all(len(c["quick_check_failures"]) == 1 for c in later)
-    assert jobs.error_line(later[-1]["quick_check_failures"][0]["error"]) == "KeyError: 'nuc_cov'"
+    later = [c for c in agents.shown if c.get("failed_design_errors")]
+    assert later and all(len(c["failed_design_errors"]) == 1 for c in later)
+    assert jobs.error_line(later[-1]["failed_design_errors"][0]["error"]) == "KeyError: 'nuc_cov'"
     assert any(e.get("error") == "KeyError: 'nuc_cov'" for e in later[-1]["recent"])
     section = "\n".join(report.lines(controller, view, reason)).split("## Runs without a score", 1)[1]
     assert "KeyError: 'nuc_cov'" in section and 'File "adapter/bad_check.py"' in section
+
+
+CRASH_RUN = '''
+def features(S):
+    return S["site_pos"]
+
+features({"site_center": 1.0})
+'''
+
+
+def test_a_training_crash_reaches_the_writers_and_the_report(tmp_path):
+    folder = search(tmp_path, budget__evaluations=30, evaluation__allowance=150, baseline__mode="skip", audit__reviews="none")
+    with open(os.path.join(folder, "adapter", "run.py"), "w") as handle:
+        handle.write(CRASH_RUN)
+    agents = Recording(folder)
+    controller = Controller(folder, "t", poll=0.2, agent_backend=agents)
+    reason = controller.run(max_seconds=120)
+    view = controller.view()
+    failed = [r for r in view.runs.values() if r["performance"]["status"] == "failed"]
+    assert len(failed) >= 2, reason
+    for r in failed:
+        error = r["performance"]["error"]
+        assert jobs.error_line(error) == "KeyError: 'site_pos'", error
+        assert controller.run_dir not in error
+    later = [c for c in agents.shown if c.get("failed_design_errors")]
+    assert later and all(len(c["failed_design_errors"]) == 1 for c in later)
+    entry = later[-1]["failed_design_errors"][0]
+    assert entry["failed_at"] == "training" and jobs.error_line(entry["error"]) == "KeyError: 'site_pos'"
+    section = "\n".join(report.lines(controller, view, reason)).split("## Runs without a score", 1)[1]
+    assert "KeyError: 'site_pos'" in section

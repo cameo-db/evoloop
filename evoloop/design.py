@@ -214,10 +214,11 @@ class Designer:
 
     @staticmethod
     def check_failures(view: View, parents: List[str], shown: int = 5) -> List[Dict[str, Any]]:
-        """Designs that failed the quick check, with the error, so that a writer does not repeat the mistake: those
-        of the parents' lineages and families first, then the most recent; one per error (by its exception line)."""
+        """Designs that failed the quick check or crashed in training, with the error, so that a writer does not
+        repeat the mistake: those of the parents' lineages and families first, then the most recent; one per error
+        (by its exception line)."""
         failed = [r for r in view.runs.values()
-                  if r["performance"].get("status") == "invalid" and r["performance"].get("error")]
+                  if r["performance"].get("status") in ("invalid", "failed") and r["performance"].get("error")]
         if not failed:
             return []
         near_lineages = {view.cands[p]["lineage"] for p in parents if p in view.cands} - {None}
@@ -236,6 +237,7 @@ class Designer:
             seen.add(line)
             out.append({"run": run["id"], "candidate": run.get("candidate"), "family": family(run),
                         "lineage": run["history"].get("lineage"), "change": run["history"].get("change_summary"),
+                        "failed_at": "quick check" if run["performance"]["status"] == "invalid" else "training",
                         "related_to_parent": near(run), "error": run["performance"]["error"]})
             if len(out) >= shown:
                 break
@@ -308,7 +310,7 @@ class Designer:
         }
         failures = self.check_failures(view, parents, 3 if level == "minimal" else CHECK_FAILURES_SHOWN)
         if failures:
-            context["quick_check_failures"] = failures
+            context["failed_design_errors"] = failures
         if request.get("inspirations"):
             context["inspirations"] = [dict(self.summary(view, c), blocks=shown(self.blocks(c)))
                                        for c in request["inspirations"]]
