@@ -19,10 +19,12 @@ import random
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import approaches, space, tpe
+from . import approaches, jobs, space, tpe
 from .agents import AgentError, Agents
 from .schedule import phase_at, fraction_used
-from .store import ENDED, Store, View, read_json, write_json
+from .store import ENDED, Store, View, order, read_json, write_json
+
+CHECK_FAILURES_SHOWN = 5     # quick-check errors a writer is shown, one per distinct error
 
 LOCAL_NAMES = {"edit": "structural_change", "settings": "settings_move", "ablation": "ablation"}
 INSTRUCTIONS = {
@@ -210,6 +212,35 @@ class Designer:
                 "score": view.display(view.cands[candidate]["value"]), "move": run["history"].get("move"),
                 "change": run["history"].get("change_summary"), "valid": perf.get("valid")}
 
+    @staticmethod
+    def check_failures(view: View, parents: List[str], shown: int = 5) -> List[Dict[str, Any]]:
+        """Designs that failed the quick check, with the error, so that a writer does not repeat the mistake: those
+        of the parents' lineages and families first, then the most recent; one per error (by its exception line)."""
+        failed = [r for r in view.runs.values()
+                  if r["performance"].get("status") == "invalid" and r["performance"].get("error")]
+        if not failed:
+            return []
+        near_lineages = {view.cands[p]["lineage"] for p in parents if p in view.cands} - {None}
+        near_families = {view.cands[p]["family"] for p in parents if p in view.cands} - {None}
+
+        def family(run: Dict[str, Any]) -> Any:
+            return (view.models.get(run.get("model")) or {}).get("family")
+
+        def near(run: Dict[str, Any]) -> bool:
+            return run["history"].get("lineage") in near_lineages or family(run) in near_families
+        out, seen = [], set()
+        for run in sorted(failed, key=lambda r: (not near(r), -order(r)[0])):
+            line = jobs.error_line(run["performance"]["error"])
+            if line in seen:
+                continue
+            seen.add(line)
+            out.append({"run": run["id"], "candidate": run.get("candidate"), "family": family(run),
+                        "lineage": run["history"].get("lineage"), "change": run["history"].get("change_summary"),
+                        "related_to_parent": near(run), "error": run["performance"]["error"]})
+            if len(out) >= shown:
+                break
+        return out
+
     def context(self, request: Dict[str, Any], view: View, settings: Dict[str, Any], parents: List[str]) -> Dict[str, Any]:
         level = settings["harness"]["level"]
         allowed, move = request["allowed"], request["move"]
@@ -248,6 +279,8 @@ class Designer:
             recent.append({"run": run["id"], "candidate": run.get("candidate"), "move": run["history"].get("move"),
                            "change": run["history"].get("change_summary"), "status": perf.get("status"),
                            "score": perf.get("score") if view.counts(run) else None, "reason": perf.get("reason")})
+            if perf.get("error"):
+                recent[-1]["error"] = jobs.error_line(perf["error"])
         context: Dict[str, Any] = {
             "task": self.task(), "budget_used": round(fraction_used(view, settings), 3),
             "objective": {"goal": settings["objective"]["goal"], "metric": settings["objective"]["metric"],
@@ -273,6 +306,9 @@ class Designer:
             "in_training": in_training[-30:],
             "recent": recent,
         }
+        failures = self.check_failures(view, parents, 3 if level == "minimal" else CHECK_FAILURES_SHOWN)
+        if failures:
+            context["quick_check_failures"] = failures
         if request.get("inspirations"):
             context["inspirations"] = [dict(self.summary(view, c), blocks=shown(self.blocks(c)))
                                        for c in request["inspirations"]]

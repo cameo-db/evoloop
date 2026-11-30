@@ -399,3 +399,53 @@ def tail(out_dir: str, lines: int = 12) -> str:
             return "".join(handle.readlines()[-lines:])[-1500:]
     except OSError:
         return ""
+
+
+def excerpt(out_dir: str, workdir: Optional[str] = None, frames: int = 3, cap: int = 1500) -> str:
+    """What went wrong, short enough to show a writer: the last traceback in the job's log cut to its final frames
+    and the exception, with the working copy's path taken off file names (they read as the project's own files).
+    A log with no traceback gives its last lines. Empty when there is no log."""
+    try:
+        with open(os.path.join(out_dir, "job.log"), "r", encoding="utf-8", errors="replace") as handle:
+            text = handle.read()[-200000:]
+    except OSError:
+        return ""
+    if workdir:
+        for path in {os.path.realpath(workdir), os.path.abspath(workdir)}:   # the job may see the real path
+            text = text.replace(os.path.join(path, ""), "")
+    lines = [line.rstrip() for line in text.splitlines()]
+    starts = [i for i, line in enumerate(lines) if line.startswith("Traceback (most recent call last)")]
+    if not starts:
+        kept = [line for line in lines if line.strip()][-8:]
+        return "\n".join(kept)[-cap:]
+    block = lines[starts[-1] + 1:]
+    stack: List[List[str]] = []
+    end = 0
+    for i, line in enumerate(block):
+        if line.startswith("  File "):
+            stack.append([line])
+        elif line.startswith(" ") and stack:
+            if line.strip().strip("^~ "):    # the carets under a line add nothing to a writer
+                stack[-1].append(line)
+        else:
+            end = i
+            break
+    else:
+        end = len(block)
+    error = [line for line in block[end:] if line.strip()][:6]
+    error_text = "\n".join(error)[:600]
+    head = "Traceback (most recent call last, last %d frames):" % min(frames, len(stack))
+    shown = stack[-frames:]
+    while shown:
+        out = "\n".join([head] + [line for frame in shown for line in frame] + [error_text])
+        if len(out) <= cap:
+            return out
+        shown = shown[1:]
+    return error_text[:cap]
+
+
+def error_line(text: Any) -> str:
+    """The line of an excerpt that names the error: the exception, or its last line when there is no traceback."""
+    rows = [line for line in str(text or "").splitlines() if line.strip()]
+    tail_rows = [line for line in rows if not line.startswith(" ") and not line.startswith("Traceback")]
+    return (tail_rows[0] if tail_rows and rows[0].startswith("Traceback") else (rows[-1] if rows else "")).strip()

@@ -515,8 +515,9 @@ class Controller:
                         signature=result.get("signature") if isinstance(result.get("signature"), list) else None,
                         inference_speed=result.get("inference_speed"), resource_used=result.get("resource_used"))
         elif told.get("exit") == jobs.CHECK_EXIT:
+            # The error goes with the record, so that the writers see it and do not make the same mistake again.
             perf.update(status="invalid", reason="the quick check failed; the design was not trained",
-                        log=jobs.tail(out))
+                        log=jobs.tail(out), error=jobs.excerpt(out, os.path.join(self.run_dir, "work", run["id"])))
         else:
             stopped = run.get("stopped_by")
             perf.update(status="failed", reason=reason or (

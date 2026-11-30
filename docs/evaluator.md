@@ -182,6 +182,9 @@ evoloop run mysearch --name dry
 Agents sometimes write a design whose shapes do not fit. A quick check catches these before any
 training. Set `evaluation.quick_check: python adapter/check.py` to a script that builds the model and
 passes one batch through it. A design that fails is dropped in seconds and costs no evaluation.
+Its error (the exception and the last frames of the traceback, from the job's log) is kept with the
+run, shown to the writers that come after it (`quick_check_failures`, one per distinct error, the
+parent's lineage and family first) and listed under "Runs without a score" in `evoloop report`.
 [Evaluator interface](project-contract.md#quick-check)
 
 ## Optional result fields

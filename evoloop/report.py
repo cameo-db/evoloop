@@ -263,9 +263,11 @@ def lines(controller: Any, view: View, reason: Optional[str] = None) -> List[str
                 "unanswered.", ""] + ["- %s: %s (default: %s)" % (q["id"], q["question"], q.get("default")) for q in questions]
     failed = [r for r in view.runs.values() if r["performance"].get("status") in ("failed", "invalid", "not_run")]
     if failed:
-        out += ["", "## Runs without a score", ""] + ["- %s (%s): %s" % (r["id"], r["performance"]["status"],
-                                                                         str(r["performance"].get("reason"))[:200])
-                                                      for r in failed[-20:]]
+        out += ["", "## Runs without a score", ""]
+        for r in failed[-20:]:
+            out.append("- %s (%s): %s" % (r["id"], r["performance"]["status"], str(r["performance"].get("reason"))[:200]))
+            if r["performance"].get("error"):     # what the quick check raised, as the writers are shown it
+                out += [""] + ["      " + line for line in str(r["performance"]["error"]).splitlines()] + [""]
     notes = form.warnings(settings) + skill.missing(settings.get("_skill"), view, store.read("references")) + untracked(settings, view)
     if notes:
         out += ["", "## Warnings", ""] + ["- " + n for n in notes]

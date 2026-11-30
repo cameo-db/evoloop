@@ -75,6 +75,10 @@ Rules, and why:
 - Return the FULL new contents of each block you change and omit the others; an omitted block is taken from the \
 first parent (or, with no parent, from the current leader, so that a new design runs with settings already found).
 - A `params` block is exactly one assignment of a dict literal of numbers, booleans or strings.
+- `quick_check_failures`, when present, are designs that failed the quick check before training, with the error \
+they raised (`related_to_parent` marks those of your parent's lineage or family); `recent` gives the error line of \
+each. Read them before you write: a field, key or name that one of them could not find does not exist, so do not \
+use it, and do not repeat what made them fail.
 - Do not repeat a design in `leaderboard`, `recent` or `in_training`; an exact copy is refused unrun. A design in \
 training will have its score soon: do not spend a slot on the same idea in other words.
 - Give `family`: the label of the kind of approach. When your design is of a kind already in `families`, use that \
