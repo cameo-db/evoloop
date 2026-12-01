@@ -21,7 +21,8 @@ with a baseline before relying on it.
 improving the model, for example through leakage between training and validation data, an agent may
 find that route. Check the designs at the top of the leaderboard, not only their scores.
 - The best of many noisy scores is optimistic. The leader of several hundred training runs is partly
-the luckiest. The noise floor and the re-checks of the leader reduce this and do not remove it.
+the luckiest. The noise floor reduces this, and so do re-fits of the leader and of the best designs at
+the end if you choose them. None of them removes it.
 [Comparing scores](comparable.md)
 - The validation set is reused. After hundreds of evaluations against one validation set, its score
 no longer estimates how a design generalizes. Test-set results are withheld from the agents and from
@@ -39,7 +40,7 @@ measured on its text. What a model does is known only after it is trained, and o
 reports where its errors fall.
 - Early stopping assumes early progress predicts the final score. Where it does not, designs that
 start slowly are lost. [Early stopping](early-stopping.md)
-- The noise floor is a setting. evoloop does not measure the variation between runs. You set a small
-value or estimate one. [Noise floor](noise.md)
+- The noise floor is a setting unless you ask for it to be measured. By default you set a small
+value or estimate one. Measuring it costs evaluations from the budget. [Noise floor](noise.md)
 - Agent cost grows with the size of the marked code. A writer is sent the parents' code and returns
 what it changes. The cost estimate in the plan is approximate. [Budget and cost](cost.md)

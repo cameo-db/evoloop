@@ -64,6 +64,12 @@ Your part before the questions:
   only when they pick it. Propose a time limit of a few hours once the evaluator resumes; if it cannot resume, the
   limit has to cover a whole training run, and say so. Do not write designs ahead or queue a batch of them: the
   controller writes each design when a job is about to be free and replaces one that results overtake while it waits.
+- **Fitting a design again.** By default every design is fitted once and the whole budget goes to new designs:
+  recommend a noise value from the evidence you have and leave it there. Measuring the noise from repeated fits of
+  the baseline, re-fitting the leader, a re-fit before a lineage is dropped, and re-fits of the best designs at the
+  end are the person's choice (`evaluation.repeats`), because every such fit is charged to the budget and the search
+  tries that many fewer designs. Do not suggest `choose` on your own initiative. Put the question to the person,
+  and say what each option would cost in their budget.
 - **The evaluator check.** `evoloop check DIR` trains the unchanged code once where the jobs will run, kills and
   restarts it, and asks it to stop. Fix what it reports before going on, and tell the person what it found: an
   evaluator that begins again after a restart needs a time limit longer than a whole run, and one that ignores a

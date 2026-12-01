@@ -21,6 +21,8 @@ from . import form, menu
 from .model import catalog
 
 KEEP = "__keep__"       # the answer "leave it at the default"
+# The settings that fit a design a second time. Each is asked about only when the person says they want repeats.
+REPEATS = ("evaluation.noise_fits", "evaluation.recheck_every", "evaluation.retire_recheck", "evaluation.final_refits")
 # Words in a goal that name the metric being optimized.
 METRIC_HINTS = [("spearman_r", r"spearman"), ("pearson_r", r"pearson|correlation"), ("r2", r"\br2\b|r squared|r\^2"),
                 ("auroc", r"auroc|\bauc\b"), ("auprc", r"auprc|precision.recall"), ("f1", r"\bf1\b"),
@@ -125,6 +127,41 @@ QUESTIONS: List[Dict[str, Any]] = [
                   "description": "New designs are compared halfway through a run and the weaker half stop there. "
                                  "A stopped run is charged half an evaluation."},
                  {"value": 1.0, "label": "No early stopping", "description": "Every run trains to its full length."}]},
+    {"field": "evaluation.repeats", "section": "Training runs", "title": "Fitting a design again", "kind": "choice",
+     "question": "Should any evaluations be spent on fitting a design a second time?",
+     "why": "By default every design is fitted once and the whole budget goes to new designs. Fitting a design again "
+            "on a new seed shows how far its score can be trusted. Each such fit is charged to the budget like any "
+            "other, so the search tries that many fewer designs.",
+     "choices": [{"value": "none", "label": "No: fit each design once",
+                  "description": "The whole budget goes to new designs, and the noise is the value you gave."},
+                 {"value": "choose", "label": "Yes: let me choose which",
+                  "description": "Four more questions, each with what it costs: measuring the noise, re-fitting the "
+                                 "leader, a re-fit before a lineage is dropped, and re-fits of the best designs at the end."}]},
+    {"field": "evaluation.noise_fits", "section": "Training runs", "title": "Measure the noise", "kind": "number",
+     "question": "From how many fits of the baseline should the noise be measured (0: keep the value you gave)?",
+     "why": "The baseline is fitted this many times on different seeds, and the noise becomes the spread of their "
+            "scores. It costs that many evaluations less one: 5 fits in a budget of 100 leave 96 for the search. Until "
+            "they finish the search uses the value you gave. The baseline has to be trained inside the search.",
+     "when": {"evaluation.repeats": ["choose"]}},
+    {"field": "evaluation.recheck_every", "section": "Training runs", "title": "Re-fit the leader", "kind": "number",
+     "question": "After how many designs should the leader be fitted again on a new seed (0: never)?",
+     "why": "The best of many single fits is partly the luckiest, and a re-fit makes the leader's score the mean of its "
+            "fits. Each re-fit costs one evaluation: every 20 designs is about 5% of the budget.",
+     "when": {"evaluation.repeats": ["choose"]}},
+    {"field": "evaluation.retire_recheck", "section": "Training runs", "title": "Re-fit before dropping a lineage", "kind": "choice",
+     "question": "Should a lineage's best design be fitted again before the lineage is dropped?",
+     "why": "A lineage is retired after several moves in a row without a gain over its best score. If that score came "
+            "from one lucky fit, the lineage is dropped for failing to beat a number it would not repeat. It costs one "
+            "evaluation for each lineage that reaches that point, and applies to searches that keep lineages.",
+     "choices": [{"value": False, "label": "no", "description": "A lineage is retired on the scores it has."},
+                 {"value": True, "label": "yes", "description": "Its best design is fitted once more first, and counts at the mean of the two fits."}],
+     "when": {"evaluation.repeats": ["choose"]}},
+    {"field": "evaluation.final_refits", "section": "Training runs", "title": "Re-fit the best at the end", "kind": "number",
+     "question": "How many of the best designs should be fitted again on a new seed when the budget is spent (0: none)?",
+     "why": "Scores from these fits are the ones to report: the search chose its leaders from single fits, and the best "
+            "of many single fits is optimistic. That many evaluations are held back from the budget, so the search "
+            "itself stops that much sooner: 5 in a budget of 100 leave 95 for the search.",
+     "when": {"evaluation.repeats": ["choose"]}},
     {"field": "baseline.mode", "section": "Training runs", "title": "Baseline", "kind": "choice",
      "question": "What should be done about the baseline?", "why": "It is the reference every gain is measured against.",
      "choices": [{"value": "train", "label": "train", "description": "Fit the code as it stands, inside the search, as the first run."},
@@ -305,6 +342,10 @@ def record(brief: Dict[str, Any], field: str, value: Any) -> Optional[str]:
         if fault:
             return fault
         form.put(brief, field, value)
+        if field == "evaluation.repeats" and value == "none":
+            # "Fit each design once" is the whole answer: whatever was chosen before is switched off with it.
+            for key in REPEATS:
+                form.put(brief, key, form.flatten(form.DEFAULTS)[key])
     if field not in asked:
         asked.append(field)
     return None

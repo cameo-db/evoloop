@@ -18,14 +18,32 @@ The floor is there so that one lucky score does not become a bar its lineage can
 not decide whether a gain is real: a lineage that keeps improving has improved, and small gains count
 once together they exceed the floor.
 
-## Leader re-checks
+## Fitting a design again
 
-The best of many single runs is partly the luckiest. So at intervals the leader is trained again on a
-new seed, and its score becomes the mean of its runs. In the built-in demo, a design reached 0.970, was
-trained again, scored 0.967, and dropped to second place.
+By default every design is fitted once, and the whole budget goes to new designs. Fitting a design a
+second time on a new seed shows how far its score can be trusted, but each such fit is charged like any
+evaluation, so the search tries that many fewer designs. For that reason none of it happens unless you
+choose it. The setup asks once, "Should any evaluations be spent on fitting a design a second time?",
+and only a yes brings the four options below, each with its cost.
 
-This happens every 20 designs when the full set of agent roles is on (`harness.level: full`), or at the
-interval you set with `evaluation.recheck_every`. A re-check is charged like any evaluation.
+| Option | Setting | What it does | What it costs |
+|---|---|---|---|
+| Measure the noise | `evaluation.noise_fits` | The baseline is fitted this many times, and the [noise floor](noise.md) becomes the spread of its scores. | That many evaluations less one, at the start. |
+| Re-fit the leader | `evaluation.recheck_every` | Every so many designs the leader is fitted again, and its score becomes the mean of its fits. | One evaluation each time: every 20 designs is about 5% of the budget. |
+| Re-fit before a lineage is dropped | `evaluation.retire_recheck` | A lineage about to be retired has its best design fitted once more, and is judged again with that design at the mean of the two fits. | One evaluation for each lineage that reaches that point. |
+| Re-fit the best at the end | `evaluation.final_refits` | When the budget is spent, this many of the best designs are fitted again. These are the scores to report. | That many evaluations, held back from the budget, so the search stops that much sooner. |
+
+The first three spend evaluations during the search. The last spends them after it.
+
+### Leader re-checks
+
+The best of many single runs is partly the luckiest. With `evaluation.recheck_every` set, the leader is
+trained again on a new seed at that interval, and its score becomes the mean of its runs. The built-in
+demo sets it to 20: there a design reached 0.970, was trained again, scored 0.967, and dropped to second
+place.
+
+Earlier versions did this every 20 designs whenever `harness.level` was `full`. It is now off unless
+`evaluation.recheck_every` is set.
 
 ## Periods
 

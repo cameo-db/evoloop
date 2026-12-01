@@ -68,7 +68,16 @@ DEFAULTS: Dict[str, Any] = {
     "strategist": {"mode": "off", "every": 15, "plateau": 12, "horizon": 15, "min_new_share": 0.10,
                    "max_share_shift": 0.15, "force_max": 5, "ask_first": ["strategy"]},
     "evaluation": {"allowance": None, "allowance_unit": "steps", "seed": 0, "noise": None, "screen_fraction": 0.5,
-                   "screen_keep": 0.5, "screen_min_pool": 4, "recheck_every": 0, "speciality_metrics": {},
+                   "screen_keep": 0.5, "screen_min_pool": 4, "speciality_metrics": {},
+                   # Fits of a design that already has one. All off: by default every design is fitted once and the
+                   # whole budget goes to new designs. Each is the person's choice, and each fit is charged.
+                   # repeats: what the person answered when asked (none | choose); the four settings below act.
+                   "repeats": "none",
+                   # noise_fits: fit the baseline this many times and take the noise from the spread (0: off).
+                   # recheck_every: designs between two fits of the leader on a new seed (0: never).
+                   # retire_recheck: fit a lineage's best design once more before the lineage is retired.
+                   # final_refits: at the end, fit this many of the best designs again; held back from the budget.
+                   "noise_fits": 0, "recheck_every": 0, "retire_recheck": False, "final_refits": 0,
                    # The metrics to track, each with how it is computed: {name: definition}. Recorded in the study file.
                    "metrics": {},
                    # Held-out evaluations to run on every design, in the same form. Never shown to an agent.
@@ -138,13 +147,14 @@ CHOICES = {"objective.direction": ("maximize", "minimize"), "strategy.mechanism"
            "evaluation.ladder_applies": ("new", "all"), "schedule.novelty_measure": ("auto", "code", "behaviour"),
            "strategy.second_direction": ("maximize", "minimize"),
            "budget.spend_policy": ("none", "pace"), "harness.autonomy": ("harnessed", "guided", "agentic"), "harness.conductor": ("code", "agent"),
-           "agents.effort": ("low", "medium", "high", "xhigh", "max", "model_default"), "agents.fallbacks": ("default", "off")}
+           "agents.effort": ("low", "medium", "high", "xhigh", "max", "model_default"), "agents.fallbacks": ("default", "off"),
+           "evaluation.repeats": ("none", "choose")}
 
 # What may change while a run is going. A change applies to the next design; jobs already started are untouched.
 LIVE = ("schedule.", "limits", "strategist.", "population.", "crossover.", "variation.", "harness.", "strategy.", "space.", "audit.", "budget.",
         "compute.max_running", "compute.time_limit", "compute.qos", "compute.partition", "compute.gpus", "compute.max_waiting", "compute.refresh_waiting",
         "compute.gpu_type", "compute.larger_gpu_type",
-        "evaluation.screen_", "evaluation.ladder", "evaluation.recheck_every", "evaluation.speciality_metrics", "evaluation.metrics", "evaluation.test_metrics", "evaluation.on_length_change",
+        "evaluation.screen_", "evaluation.ladder", "evaluation.recheck_every", "evaluation.retire_recheck", "evaluation.final_refits", "evaluation.speciality_metrics", "evaluation.metrics", "evaluation.test_metrics", "evaluation.on_length_change",
         "evaluation.leaders_refit", "agents.models", "agents.writer_mix", "agents.default_model", "agents.effort", "agents.efforts", "agents.fallbacks", "agents.prices",
         "report.", "run.")
 # These change what a score means. They may change too, and then a new period begins: the leaders are fitted again
@@ -458,6 +468,10 @@ def check_value(path: str, value: Any) -> Optional[str]:
                     "below 1, keep: share that goes on, above 0 and at most 1}")
     if path == "strategy.descriptors" and (not isinstance(value, list) or not value or not all(isinstance(d, str) and d for d in value)):
         return "strategy.descriptors must be a list of: family, size, behaviour, or the name of a metric the runs report"
+    if path in ("evaluation.recheck_every", "evaluation.final_refits") and not (number and value >= 0 and float(value).is_integer()):
+        return "%s must be a whole number, 0 or more" % path
+    if path == "evaluation.noise_fits" and not (number and float(value).is_integer() and (value == 0 or value >= 2)):
+        return "evaluation.noise_fits must be 0, or the number of fits of the baseline to measure the noise from (2 or more)"
     if path == "evaluation.screen_keep" and not (number and 0 < value <= 1):
         return "evaluation.screen_keep must be above 0 and at most 1"
     if path == "evaluation.variables" and value not in EMPTY:
