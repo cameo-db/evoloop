@@ -12,7 +12,8 @@ Rules, all computed from the results:
 - Parent. The lineage is drawn by rank, with a bonus for those built on least; within it, the parent is
   drawn among the candidates tied with its best.
 - Retirement. After `population.retire_after` finished local moves in a row without a gain above the
-  noise, a lineage retires to the bench."""
+  noise, a lineage retires to the bench. With `evaluation.retire_recheck` its best design is fitted once
+  more first, and the lineage is judged again with that design at the mean of its fits."""
 from __future__ import annotations
 
 import random
@@ -22,14 +23,39 @@ from ..store import ENDED, View
 from . import Request, complement, inspirations, rank_draw, specialist, step_size, tied
 
 
+def designs(view: View, runs: List[Dict[str, Any]]) -> List[Any]:
+    """Each design among `runs` once, in the order they were made, with its score. A design fitted more than
+    once counts at the mean of its fits, so a re-fit that lowers a lucky score also lowers the bar that the
+    designs after it are held to. A design with one fit counts at that fit, as before."""
+    seen, out = set(), []
+    for run in runs:
+        key = run.get("candidate") or run["id"]
+        if key in seen:
+            continue
+        seen.add(key)
+        value = (view.cands.get(key) or {}).get("value")
+        out.append((run, view.own_value(run) if value is None else value))
+    return out
+
+
+def control(view: View, lin: Dict[str, Any], settings: Dict[str, Any]) -> Any:
+    """What `evaluation.retire_recheck` asks of a lineage about to retire: the design to fit again, "wait" while
+    that fit runs, or None when the lineage has had its re-fit (or the person did not ask for one)."""
+    if not settings["evaluation"].get("retire_recheck"):
+        return None
+    fits = [view.runs[r] for r in lin["runs"] if view.runs[r].get("purpose") == "control"]
+    if any(r["performance"].get("status") not in ENDED for r in fits):
+        return "wait"
+    return None if fits else lin["best_candidate"]
+
+
 def state(view: View, settings: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     pop = settings["population"]
     lineages = view.lineages()
     for lin in lineages.values():
         finished = [view.runs[r] for r in lin["runs"] if view.runs[r]["performance"].get("status") in ENDED]
         flat, best = 0, None
-        for run in finished:
-            value = view.own_value(run)
+        for run, value in designs(view, finished):
             if value is None:
                 continue
             if best is None or value > best + view.noise:
@@ -46,7 +72,11 @@ def state(view: View, settings: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         elif lin["finished"] < int(pop["trial_runs"]):
             lin["state"] = "trial"
         elif flat >= int(pop["retire_after"]):
-            lin["state"] = "retired"
+            due = control(view, lin, settings)
+            # One fit of its best design stands between the lineage and the bench, when the person asked for that.
+            lin["state"] = "contender" if due else "retired"
+            if due and due != "wait":
+                lin["control_due"] = due
         else:
             lin["state"] = "contender"
     # What the strategist or the person said about a lineage stands over the rules. One set aside is retired

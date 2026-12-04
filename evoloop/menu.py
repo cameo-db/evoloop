@@ -75,7 +75,7 @@ SPACES = {
 HARNESS = {
     "minimal": "A writer only: no analyst, a short context. For cheap evaluations and long runs.",
     "standard": "Adds the analyst, which writes lessons from the results every `harness.analyst_every` runs.",
-    "full": "Adds a re-check of the leader on a new seed every 20 designs (or `evaluation.recheck_every`).",
+    "full": "As standard. The re-check of the leader it used to add is a choice of its own now (`evaluation.recheck_every`), off unless you choose it.",
 }
 from .model import catalog as _catalog   # noqa: E402
 
@@ -225,7 +225,11 @@ FIELDS: Dict[str, str] = {
     "evaluation.screen_min_pool": "Earlier designs needed at a point before any is stopped there (the screen and every rung of the ladder).",
     "evaluation.ladder": "A promotion ladder: a list of rungs {at: share of a run, keep: share that goes on}. At each rung the weaker designs stop and are charged that share, so the budget covers more designs. Empty for the single screen.",
     "evaluation.ladder_applies": "With a ladder: `all` designs are subject to it, or only `new` ones (the first run of a new design).",
-    "evaluation.recheck_every": "Designs between two fits of the leader on a new seed; 0 leaves it to the harness level.",
+    "evaluation.repeats": "Whether any evaluations are spent on fitting a design a second time: none (each design once) or choose.",
+    "evaluation.noise_fits": "Fits of the baseline the noise is measured from; 0 keeps the value given. Costs that many evaluations less one.",
+    "evaluation.recheck_every": "Designs between two fits of the leader on a new seed; 0, the default, never. Each costs one evaluation.",
+    "evaluation.retire_recheck": "Fit a lineage's best design once more before the lineage is retired. One evaluation per lineage.",
+    "evaluation.final_refits": "The best designs fitted again on a new seed when the budget is spent; held back from the budget.",
     "evaluation.speciality_metrics": "Metrics a run reports, with their direction, by which a specialist parent is chosen.",
     "evaluation.metrics": "The validation metrics to track, each with how it is computed: {name: definition}. The names are those your evaluator reports under diagnostics. Shown to the agents, recorded in the study file, and listed on the leaderboard. The report warns when one is missing from the results.",
     "evaluation.test_metrics": "The held-out evaluations to run on every design, in the same form: {name: definition}, or {name: {definition, dataset}} for an evaluation on other data. The names are those your evaluator reports under diagnostics.hidden. Never shown to an agent or used for selection. Recorded in the study file and listed on the leaderboard.",

@@ -41,9 +41,9 @@ evoloop brief mysearch --answer evaluation.noise=0.001
 
 This suits a search in which the gains you expect are large next to the variation between runs. Its
 risk is the one described above. If lineages tend to stall straight after a single high score, raise
-the value. The leading design is also retrained on a new seed at intervals, and its score becomes the
-mean of its runs, which corrects a lucky leader whatever the floor is.
-[Comparing scores](comparable.md#leader-re-checks)
+the value. If you choose it, the leading design is also retrained on a new seed at intervals, and its
+score becomes the mean of its runs, which corrects a lucky leader whatever the floor is. Each such fit
+costs one evaluation. [Comparing scores](comparable.md#leader-re-checks)
 
 ## Estimate
 
@@ -67,6 +67,23 @@ evoloop brief mysearch --answer evaluation.noise=0.003
 ```
 
 Two runs give a rough figure and five a better one. Shorter training runs are usually noisier.
+
+## Measured by the search
+
+The search can do the same itself. Answer yes when the setup asks whether any evaluations should be
+spent on fitting a design a second time, and give the number of fits:
+
+```
+evoloop brief mysearch --answer evaluation.repeats=choose --answer evaluation.noise_fits=5
+```
+
+The baseline is then fitted five times on different seeds at the start of the search, and the noise
+floor becomes the standard deviation of the five scores. The change is recorded with the scores it came
+from. Until the fits finish, the search uses the value you gave.
+
+This costs four evaluations out of the budget: with a budget of 100, 96 are left for the search. It
+needs the baseline to be trained inside the search (`baseline.mode: train`). If the fits all give the
+same score, the value you gave is kept and the record says so.
 
 ## Large values
 

@@ -25,6 +25,15 @@ from .store import ENDED, SCORED, Store, View, read_json, write_json
 
 REPLACEMENTS = 2      # how often the design of one waiting job may be replaced
 STOP_GRACE = 300.0    # seconds a run told to stop is given at the least
+def _spread(values: List[float]) -> Optional[float]:
+    """The sample standard deviation of a design's scores, to three figures; None when it cannot be told."""
+    if len(values) < 2:
+        return None
+    mean = sum(values) / len(values)
+    spread = (sum((v - mean) ** 2 for v in values) / (len(values) - 1)) ** 0.5
+    return float("%.3g" % spread) if spread > 0 else None
+
+
 STALL = 8   # designs refused in a row, with nothing running, before the run stops as stalled
 
 
@@ -66,6 +75,9 @@ class Controller:
         self.state.setdefault("analysed", 0)
         self.state.setdefault("reviewed", [])
         self.state.setdefault("rechecked", 0)
+        self.state.setdefault("noise_queued", 0)       # further fits of the baseline queued to measure the noise
+        self.state.setdefault("noise_measured", False)
+        self.state.setdefault("final_queued", False)   # the re-fits of the best designs at the end
         self.state.setdefault("period", 0)
         self.state.setdefault("seats", [])      # jobs waiting in the queue whose design was withdrawn: the next design takes them
         self.state.setdefault("screen", {})
@@ -770,7 +782,7 @@ class Controller:
             free -= 1
         if free <= 0 or self.draining or self.pending or self.blocked or self.unmeasured or self.passed(view):
             return
-        budget = float(self.settings["budget"]["evaluations"] or 0)
+        budget = float(self.settings["budget"]["evaluations"] or 0) - self.reserve()
         committed = self.spent(view) + len(in_flight) + len(self.designing)
         # On a busy cluster nothing more is written while `compute.max_waiting` jobs await their first start.
         # Only jobs waiting for the kind of GPU a new design would ask for count: one that waits for the larger type
@@ -914,7 +926,7 @@ class Controller:
         self.side = [item for item in self.side if not item[1].done() or item[0] == "strategist"]
         scored = [r for r in view.runs.values() if r["performance"].get("status") in SCORED]
         designs = [r for r in scored if r.get("purpose", "search") in ("search", "trial", "baseline")]
-        budget = float(self.settings["budget"]["evaluations"] or 0)
+        budget = float(self.settings["budget"]["evaluations"] or 0) - self.reserve()
         room = self.spent(view) + len(view.in_flight()) + len(self.designing) < budget
         # A change of the run's length begins a new period: the leaders are fitted again, or continued.
         period = int(self.settings["_period"])
@@ -942,15 +954,7 @@ class Controller:
             write_json(os.path.join(self.run_dir, "controller.json"), self.state)   # so a restart does not queue them twice
         self.strategy_turn(view, room)
         level = self.settings["harness"]["level"]
-        # The leader is partly the luckiest fit. The full harness fits it again on a new seed every 20 designs
-        # unless `evaluation.recheck_every` says otherwise; a re-check is charged like any run.
-        every = int(self.settings["evaluation"]["recheck_every"] or 0) or (20 if level == "full" else 0)
-        if every > 0 and len(designs) // every > int(self.state["rechecked"]) and view.best() and room:
-            self.state["rechecked"] = len(designs) // every
-            leader = view.best()
-            run = self.designer.again(view, leader["id"], "recheck", int(self.settings["evaluation"]["seed"]) + len(leader["runs"]),
-                                      self.settings)
-            self.queue(run)
+        self.repeats(view, designs, room)
         every = int(self.settings["harness"]["analyst_every"] or 0)
         seen = [r for r in view.ended() if r["performance"].get("status") != "not_run"]
         if level != "minimal" and every > 0 and len(seen) - int(self.state["analysed"]) >= every \
@@ -977,6 +981,77 @@ class Controller:
             self.review(view, "asked for by the person", asked if isinstance(asked, list) else None, asked=True)
 
     # --- the strategist and the spend governor ---------------------------------------------------
+    # --- fits of a design that already has one ---------------------------------------------------
+    # By default a design is fitted once. Everything here is something the person chose, and every fit it
+    # queues is charged to the budget like any other run.
+    def reserve(self) -> float:
+        """Evaluations held back for the re-fits at the end (`evaluation.final_refits`), until those are queued."""
+        if self.state.get("final_queued"):
+            return 0.0
+        return float(int(self.settings["evaluation"].get("final_refits") or 0))
+
+    def final_refits(self, view: View) -> bool:
+        """When the search's own share of the budget is spent: queue one more fit, on a new seed, of each of the
+        best designs. True if any were queued now."""
+        count = int(self.settings["evaluation"].get("final_refits") or 0)
+        if count <= 0 or self.state.get("final_queued"):
+            return False
+        self.state["final_queued"] = True
+        write_json(os.path.join(self.run_dir, "controller.json"), self.state)   # so a restart does not queue them twice
+        seed = int(self.settings["evaluation"]["seed"])
+        best = view.scored()[:count]
+        for cand in best:
+            self.queue(self.designer.again(view, cand["id"], "final", seed + len(cand["runs"]), self.settings))
+        self.ledger({"kind": "repeat", "what": "final", "designs": [c["id"] for c in best], "status": "applied",
+                     "why": "evaluation.final_refits: the best designs are fitted again before the search ends"})
+        return bool(best)
+
+    def repeats(self, view: View, designs: List[Dict[str, Any]], room: bool) -> None:
+        ev = self.settings["evaluation"]
+        seed = int(ev["seed"])
+        # The leader is partly the luckiest fit. Fitted again on a new seed, its score becomes the mean of its fits.
+        every = int(ev["recheck_every"] or 0)
+        if every > 0 and len(designs) // every > int(self.state["rechecked"]) and view.best() and room:
+            self.state["rechecked"] = len(designs) // every
+            leader = view.best()
+            self.queue(self.designer.again(view, leader["id"], "recheck", seed + len(leader["runs"]), self.settings))
+        # The noise, measured: the baseline is fitted `noise_fits` times in all, and the spread of its scores
+        # replaces the value the person gave. Until then the search goes on with that value.
+        fits = int(ev.get("noise_fits") or 0)
+        base = next((r for r in view.runs.values() if r.get("purpose") == "baseline"), None)
+        if fits >= 2 and not self.state["noise_measured"] and base is not None and float(base.get("charge", 1.0)) > 0:
+            cand = view.cands[base.get("candidate") or base["id"]]
+            for k in range(int(self.state["noise_queued"]), fits - 1):
+                self.queue(self.designer.again(view, cand["id"], "noise", seed + 1 + k, self.settings))
+            if int(self.state["noise_queued"]) < fits - 1:
+                self.state["noise_queued"] = fits - 1
+                write_json(os.path.join(self.run_dir, "controller.json"), self.state)
+            done = [view.runs[r] for r in cand["runs"] if view.runs[r]["performance"].get("status") in ENDED]
+            if len(cand["runs"]) >= fits and len(done) == len(cand["runs"]):
+                self.state["noise_measured"] = True
+                write_json(os.path.join(self.run_dir, "controller.json"), self.state)
+                scores = [view.display(v) for v in cand["values"]]
+                spread = _spread(cand["values"])
+                if spread:
+                    self.ledger({"kind": "set", "key": "evaluation.noise", "value": spread, "old": ev["noise"], "by": "evoloop",
+                                 "status": "applied", "why": None,
+                                 "reason": "measured: the spread of %d fits of the baseline (%s)" % (
+                                     len(scores), ", ".join("%.4g" % s for s in scores))})
+                    self.refresh()
+                else:
+                    self.ledger({"kind": "repeat", "what": "noise", "scores": scores, "status": "refused",
+                                 "why": "the fits of the baseline gave fewer than two scores, or the same score each time: "
+                                        "the noise stays at the value given. If the scores are identical, check that the "
+                                        "evaluator uses EVO_SEED"})
+        # A lineage about to be dropped: its best design is fitted once more, and the lineage is judged again.
+        if ev.get("retire_recheck") and room and self.settings["strategy"]["mechanism"] == "lineage":
+            from .strategies.lineage import state as lineage_state
+            for lin in lineage_state(view, self.settings).values():
+                due = lin.get("control_due")
+                if due:
+                    self.queue(self.designer.again(view, due, "control", seed + len(view.cands[due]["runs"]), self.settings))
+                    break      # one a turn: the next view shows this one in flight
+
     def strategy_turn(self, view: View, room: bool) -> None:
         s = self.settings["strategist"]
         # Decisions of a meeting that has ended are checked and applied here, on the controller's own thread.
@@ -1173,7 +1248,9 @@ class Controller:
                     "`evoloop set ... limits=...`; then continue the run" % ", ".join(self.unmeasured))
         if self.passed(view):
             return "the success threshold was passed"
-        if self.spent(view) >= budget:
+        if self.spent(view) >= budget - self.reserve():
+            if self.final_refits(view):
+                return None      # the best designs are being fitted again: the search ends when those fits do
             return "the budget of %d evaluations is spent" % budget
         if self.blocked and self.submit_failures < 3:
             return None   # a submission is tried again after a pause

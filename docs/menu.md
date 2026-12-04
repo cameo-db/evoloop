@@ -385,7 +385,7 @@ Set with `harness.level`.
 |---|---|
 | `minimal` | A writer only: no analyst, a short context. For cheap evaluations and long runs. |
 | `standard` | Adds the analyst, which writes lessons from the results every `harness.analyst_every` runs. |
-| `full` | Adds a re-check of the leader on a new seed every 20 designs (or `evaluation.recheck_every`). |
+| `full` | As standard. The re-check of the leader it used to add is a choice of its own now (`evaluation.recheck_every`), off unless you choose it. |
 
 ## Who runs the search
 
