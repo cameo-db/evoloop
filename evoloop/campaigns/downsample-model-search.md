@@ -220,8 +220,8 @@ designs it is itself noisy.
 
 ## Failure modes
 
-- **A top-k taken before the search ended.** In one campaign the best design of a search finished after a top-k
-  snapshot was taken and was missed.
+- **A top-k taken before the search ended.** The best design can finish after a top-k snapshot is taken and be
+  missed.
 - **A new subset per run.** Designs are scored on different data, and the noise is larger than measured.
 - **One recipe for all retrained designs.** It changes what was ranked.
 - **Speed and size measured on mixed hardware during the search.** Re-time the retrained designs together on the

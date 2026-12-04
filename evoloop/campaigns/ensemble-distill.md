@@ -339,13 +339,13 @@ to replay. Skip when there is none. If kept, ask the fine-tune questions F1 to F
 
 ## Failure modes
 
-- **A speed reference timed in the wrong precision.** In one campaign it rejected every student of a band before any
-  trained.
+- **A speed reference timed in the wrong precision.** It makes every design look faster or slower than it is, and can
+  reject a whole band before any student trains.
 - **Live labelling inside a search of many students.** The labelling is paid by every student, often several times
   the training itself.
-- **Students that win on the score and lose on a second metric.** In one campaign, the fastest students matched a
-  published model's correlation at many times its speed, but not its precision on a small set of experimentally
-  confirmed positives. Put the second metric beside the score in every table, and offer it as a finalist floor.
+- **Students that win on the score and lose on a second metric.** A student can match a reference model on the main
+  score at many times its speed and still fall short on a second metric the task cares about, such as precision on
+  a small set of confirmed positives. Put the second metric beside the score in every table, and offer it as a finalist floor.
 - **Augmented inputs paired with measured targets** when the augmentation changes the true label.
 - **Choosing finalists from a running search.**
 - **Test scores leaking into choices.** Test evaluations stay in `diagnostics.hidden`; members, finalists and the
