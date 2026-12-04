@@ -32,6 +32,7 @@ and the file itself, with a link to it in the repository.
     | [`model-training-recipe`](guides/model-training-recipe.md) | train a fixed architecture better | loss, optimizer, schedule, augmentation |
     | [`settings-tuning`](guides/settings-tuning.md) | tune hyperparameters | architecture and training hyperparameters, trial by trial |
     | [`model-finetuning`](guides/model-finetuning.md) | adapt a pretrained model | what to freeze, the head, learning rates by layer |
+    | [`model-finetuning-replay`](guides/model-finetuning-replay.md) | specialise a trained model without forgetting | replay of the broad data, its weight over time, what trains |
 
 === "Efficiency skills"
 
@@ -39,6 +40,7 @@ and the file itself, with a link to it in the repository.
     |---|---|---|
     | [`model-efficiency`](guides/model-efficiency.md) | shrink the model you have | a cheaper student, distilled from your model |
     | [`model-distillation`](guides/model-distillation.md) | distil an ensemble or a larger model | the student and its training against the teacher |
+    | [`distillation-frontier`](guides/distillation-frontier.md) | distil an ensemble across speeds | one student per speed band, trained against the ensemble |
     | [`model-size-frontier`](guides/model-size-frontier.md) | get the best model at several sizes | one design per size band |
 
 === "Algorithm skills"

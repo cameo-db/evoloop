@@ -68,9 +68,11 @@ nav:
           - Train a fixed architecture better: guides/model-training-recipe.md
           - Tune hyperparameters: guides/settings-tuning.md
           - Adapt a pretrained model: guides/model-finetuning.md
+          - Specialise a trained model with replay: guides/model-finetuning-replay.md
       - Efficiency skills:
           - Shrink a model: guides/model-efficiency.md
           - Distil a student from a teacher: guides/model-distillation.md
+          - Distil an ensemble across speeds: guides/distillation-frontier.md
           - Best model at several sizes: guides/model-size-frontier.md
       - Algorithm skills:
           - Make an algorithm faster: guides/algorithm-runtime.md

@@ -120,8 +120,10 @@ it, and several can be merged into one file.
 | [`settings-tuning`](evoloop/skills/settings-tuning/skill.yaml) | tune hyperparameters, with an agent choosing each trial |
 | [`settings-tuning-bayesian`](evoloop/skills/settings-tuning-bayesian/skill.yaml) | tune hyperparameters with a Bayesian optimizer and no agent |
 | [`model-finetuning`](evoloop/skills/model-finetuning/skill.yaml) | adapt a pretrained model |
+| [`model-finetuning-replay`](evoloop/skills/model-finetuning-replay/skill.yaml) | specialise a trained model on a narrower part of its data, with replay so it keeps the rest |
 | [`model-efficiency`](evoloop/skills/model-efficiency/skill.yaml) | shrink a model by distilling it into a cheaper student |
 | [`model-distillation`](evoloop/skills/model-distillation/skill.yaml) | distil an ensemble or a larger model into a student |
+| [`distillation-frontier`](evoloop/skills/distillation-frontier/skill.yaml) | distil an ensemble into students across speeds, for an accuracy-speed curve |
 | [`model-size-frontier`](evoloop/skills/model-size-frontier/skill.yaml) | find the best model at each of several sizes |
 | [`model-ensemble-members`](evoloop/skills/model-ensemble-members/skill.yaml) | find good models that fail differently |
 | [`model-mechanistic`](evoloop/skills/model-mechanistic/skill.yaml) | improve an interpretable or biophysical model |
