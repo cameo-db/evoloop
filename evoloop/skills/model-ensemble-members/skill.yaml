@@ -4,13 +4,12 @@ summary: Find models that are each good and that make different errors from one 
 domain: model
 objective: a set of strong models whose errors do not coincide
 tags: [ensemble, diversity, behaviour, errors, averaging, teacher]
-version: 2
+version: 3
 authors: [evoloop]
 when: >
   You will average several models (as a final predictor, or as the teacher for model-distillation) and want
   members that add to each other. Not for a single best model. Often unnecessary: averaging the top models of an
-  ordinary search already gains most of what an ensemble gives (in one campaign, the top 18 of a performance
-  search, mostly one family, beat their best member by about 0.015 in correlation). Use this search when such an
+  ordinary search already gains most of what an ensemble gives. Use this search when such an
   average gains little because its members fail on the same examples.
 settings:
   strategy:

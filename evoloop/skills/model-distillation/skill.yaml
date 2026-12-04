@@ -4,7 +4,7 @@ summary: Train a smaller or faster student to match a teacher. The student's arc
 domain: model
 objective: a smaller or faster model that matches a larger model or an ensemble
 tags: [distillation, student, teacher, compression, ensemble, augmentation]
-version: 4
+version: 5
 authors: [evoloop]
 when: >
   You have a strong model or ensemble that is too large or slow to use, and want a student that keeps its
@@ -42,7 +42,7 @@ guidance:
       synthetic inputs far beyond the measured set. Aggressive augmentations that would be wrong against measured
       targets are right against the teacher's labels. It is the strongest lever for the final student, but it has
       a cost: the teacher must label every augmented input. Labelling live on the student's GPU can dominate an
-      epoch (in one campaign it made epochs four to ten times slower); a fixed pool of augmented inputs labelled
+      epoch and can make epochs several times slower; a fixed pool of augmented inputs labelled
       once, or a random subset of ensemble members per batch, is cheaper. In this search, use augmentation only
       in the form the task description says is available; do not add live teacher calls it does not provide.
     - optimization: students often want a longer schedule and less regularization than the teacher had, because

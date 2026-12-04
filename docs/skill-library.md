@@ -35,7 +35,7 @@ Every skill that comes with evoloop. This page is written from the skill files t
 | Sets | nothing: guidance only |
 | Guidance for | all, analyst, strategist, writer |
 | Diagnoses | 6, in the guide |
-| Needs from the evaluator | a search on a fixed random fraction of the training data is cheaper and, in the campaigns behind this note, ranked designs much as the full data would (rank correlation 0.95 to 0.99 between the fraction and the full-data retraining): the fraction, how it is drawn, and how many top designs are retrained on all the data afterwards are the person's choices; checkpoint every epoch (weights, optimizer, schedule, best state, random-generator states) and resume from it, so a preempted or time-limited job continues instead of restarting; on mixed hardware, scores of the same design differ slightly between nodes; set the noise floor from that, not from a rerun on the same node |
+| Needs from the evaluator | a search on a fixed random fraction of the training data is cheaper and often ranks designs much as the full data would; check that on a few designs retrained on all the data: the fraction, how it is drawn, and how many top designs are retrained on all the data afterwards are the person's choices; checkpoint every epoch (weights, optimizer, schedule, best state, random-generator states) and resume from it, so a preempted or time-limited job continues instead of restarting; on mixed hardware, scores of the same design differ slightly between nodes; set the noise floor from that, not from a rerun on the same node |
 | Goes well with | `model-training-recipe` |
 | Not with | `settings-tuning` |
 
@@ -83,7 +83,7 @@ Every skill that comes with evoloop. This page is written from the skill files t
 
 **Find models that fail differently, for an ensemble.** Find models that are each good and that make different errors from one another, so that averaging them gains more than averaging copies of the best one.
 
-*When to choose it.* You will average several models (as a final predictor, or as the teacher for model-distillation) and want members that add to each other. Not for a single best model. Often unnecessary: averaging the top models of an ordinary search already gains most of what an ensemble gives (in one campaign, the top 18 of a performance search, mostly one family, beat their best member by about 0.015 in correlation). Use this search when such an average gains little because its members fail on the same examples.
+*When to choose it.* You will average several models (as a final predictor, or as the teacher for model-distillation) and want members that add to each other. Not for a single best model. Often unnecessary: averaging the top models of an ordinary search already gains most of what an ensemble gives. Use this search when such an average gains little because its members fail on the same examples.
 
 | | |
 |---|---|
@@ -121,7 +121,7 @@ Every skill that comes with evoloop. This page is written from the skill files t
 
 **Specialise a trained model without losing what it knew.** Take a model trained on broad data and fine-tune it on a narrower part that matters most, with replay of the broad data so it keeps its general ability. Searches the recipe (what trains, the rates, what is replayed and how strongly), not the architecture.
 
-*When to choose it.* You trained a model on all the data and want it better on a part of it that matters more (cell type-specific peaks, a hard class, a new condition or assay added to the model), without giving up what it does on the rest. The broad data is still available to replay. For adapting a foundation model to a small new task, use model-finetuning; for a fixed architecture trained from scratch, model-training-recipe.
+*When to choose it.* You trained a model on all the data and want it better on a part of it that matters more (a subgroup of the inputs, a hard class, a new condition or task added to the model), without giving up what it does on the rest. The broad data is still available to replay. For adapting a foundation model to a small new task, use model-finetuning; for a fixed architecture trained from scratch, model-training-recipe.
 
 | | |
 |---|---|

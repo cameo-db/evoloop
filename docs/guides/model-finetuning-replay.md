@@ -6,7 +6,7 @@ File: [`evoloop/skills/model-finetuning-replay/skill.yaml`](https://github.com/c
 
 ## When to use
 
-You trained a model on all the data and want it better on a part of it that matters more (cell type-specific peaks, a hard class, a new condition or assay added to the model), without giving up what it does on the rest. The broad data is still available to replay. For adapting a foundation model to a small new task, use model-finetuning; for a fixed architecture trained from scratch, model-training-recipe.
+You trained a model on all the data and want it better on a part of it that matters more (a subgroup of the inputs, a hard class, a new condition or task added to the model), without giving up what it does on the rest. The broad data is still available to replay. For adapting a foundation model to a small new task, use model-finetuning; for a fixed architecture trained from scratch, model-training-recipe.
 
 ## Usage
 
@@ -49,12 +49,12 @@ This text is added to every call to the role named. It is taken from the skill's
 
     What moves the result, roughly in order:
 
-    - replay: mix broad examples into every step (in one campaign, 32 broad examples beside 64 narrow ones per
-      batch). Fit them to their measured targets, or to the outputs of a frozen copy of the starting model
+    - replay: mix a share of broad examples into every step (how large a share is a recipe choice to
+      search). Fit them to their measured targets, or to the outputs of a frozen copy of the starting model
       (learning without forgetting), or to a teacher's stored outputs if one exists. Each anchors differently:
       the frozen copy keeps the model where it was, a teacher can pull it further.
-    - the replay weight over time: a weight that starts high and decays to a floor (for example
-      max(0.1, 1 - 0.3 x (epoch - 1))) lets the model move toward the narrow set early and keeps it anchored
+    - the replay weight over time: a weight that starts high and decays to a floor (for example a
+      linear decay to a small floor) lets the model move toward the narrow set early and keeps it anchored
       later. A floor of zero usually forgets by the end.
     - the loss on the narrow set: one that matches what is scored there (for example a per-class correlation
       loss when the score is a per-class correlation), added to the model's own loss.
@@ -128,11 +128,11 @@ summary: Take a model trained on broad data and fine-tune it on a narrower part 
 domain: model
 objective: a better score on the narrow task while the broad score is kept
 tags: [finetuning, replay, forgetting, continual, two-stage, specialisation, distillation]
-version: 1
+version: 2
 authors: [evoloop]
 when: >
-  You trained a model on all the data and want it better on a part of it that matters more (cell type-specific
-  peaks, a hard class, a new condition or assay added to the model), without giving up what it does on the rest.
+  You trained a model on all the data and want it better on a part of it that matters more (a subgroup of
+  the inputs, a hard class, a new condition or task added to the model), without giving up what it does on the rest.
   The broad data is still available to replay. For adapting a foundation model to a small new task, use
   model-finetuning; for a fixed architecture trained from scratch, model-training-recipe.
 settings:
@@ -151,12 +151,12 @@ guidance:
     training recipe does.
   writer: |
     What moves the result, roughly in order:
-    - replay: mix broad examples into every step (in one campaign, 32 broad examples beside 64 narrow ones per
-      batch). Fit them to their measured targets, or to the outputs of a frozen copy of the starting model
+    - replay: mix a share of broad examples into every step (how large a share is a recipe choice to
+      search). Fit them to their measured targets, or to the outputs of a frozen copy of the starting model
       (learning without forgetting), or to a teacher's stored outputs if one exists. Each anchors differently:
       the frozen copy keeps the model where it was, a teacher can pull it further.
-    - the replay weight over time: a weight that starts high and decays to a floor (for example
-      max(0.1, 1 - 0.3 x (epoch - 1))) lets the model move toward the narrow set early and keeps it anchored
+    - the replay weight over time: a weight that starts high and decays to a floor (for example a
+      linear decay to a small floor) lets the model move toward the narrow set early and keeps it anchored
       later. A floor of zero usually forgets by the end.
     - the loss on the narrow set: one that matches what is scored there (for example a per-class correlation
       loss when the score is a per-class correlation), added to the model's own loss.

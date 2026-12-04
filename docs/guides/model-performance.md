@@ -78,7 +78,7 @@ And the writer is told, in the first half of the budget: "Cover different famili
 
 ## Evaluator requirements
 
-- a search on a fixed random fraction of the training data is cheaper and, in the campaigns behind this note, ranked designs much as the full data would (rank correlation 0.95 to 0.99 between the fraction and the full-data retraining): the fraction, how it is drawn, and how many top designs are retrained on all the data afterwards are the person's choices
+- a search on a fixed random fraction of the training data is cheaper and often ranks designs much as the full data would; check that on a few designs retrained on all the data: the fraction, how it is drawn, and how many top designs are retrained on all the data afterwards are the person's choices
 - checkpoint every epoch (weights, optimizer, schedule, best state, random-generator states) and resume from it, so a preempted or time-limited job continues instead of restarting
 - on mixed hardware, scores of the same design differ slightly between nodes; set the noise floor from that, not from a rerun on the same node
 
@@ -113,7 +113,7 @@ summary: Raise the validation score by whatever the open blocks allow. Size and 
 domain: model
 objective: the best score, nothing else weighed
 tags: [accuracy, performance, architecture, general]
-version: 3
+version: 4
 authors: [evoloop]
 when: >
   The default for model development. Choose something more specific when the goal is a smaller model
@@ -162,7 +162,7 @@ stages:
   late: "Work on the two or three best families. Combine what each does well, and remove what ablations show is dead weight."
 needs:
   adapter:
-    - "a search on a fixed random fraction of the training data is cheaper and, in the campaigns behind this note, ranked designs much as the full data would (rank correlation 0.95 to 0.99 between the fraction and the full-data retraining): the fraction, how it is drawn, and how many top designs are retrained on all the data afterwards are the person's choices"
+    - "a search on a fixed random fraction of the training data is cheaper and often ranks designs much as the full data would; check that on a few designs retrained on all the data: the fraction, how it is drawn, and how many top designs are retrained on all the data afterwards are the person's choices"
     - "checkpoint every epoch (weights, optimizer, schedule, best state, random-generator states) and resume from it, so a preempted or time-limited job continues instead of restarting"
     - "on mixed hardware, scores of the same design differ slightly between nodes; set the noise floor from that, not from a rerun on the same node"
   figures: []
