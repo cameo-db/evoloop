@@ -86,6 +86,11 @@ nav:
           - Write a skill: custom-skills.md
           - Edit or merge a skill: skills.md
           - Skill file format: skill-format.md
+  - Campaigns:
+      - campaigns/index.md
+      - From a dataset to a final model: campaigns/full-pipeline.md
+      - Search on a fraction, retrain on all: campaigns/downsample-model-search.md
+      - Distil an ensemble into fast students: campaigns/ensemble-distill.md
   - Manual setup:
       - Set up a search by hand: setting-up.md
       - Write the evaluator: evaluator.md
@@ -109,7 +114,7 @@ markdown_extensions:
   - attr_list
   - md_in_html
   - pymdownx.snippets:
-      base_path: docs
+      base_path: [docs, .]
       check_paths: true
   - pymdownx.details
   - pymdownx.tabbed:

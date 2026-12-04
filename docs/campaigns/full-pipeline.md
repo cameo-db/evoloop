@@ -1,0 +1,1 @@
+--8<-- "evoloop/campaigns/full-pipeline.md"

@@ -84,6 +84,13 @@ combined (`skill: [model-distillation, model-size-frontier]`) or merged into one
 
 Where a skill and a run type set the same thing, the skill's value is used.
 
+## Campaigns of several searches
+
+When the goal needs more than one search (a search on a fraction of the data and a full-data retraining of
+the best, an ensemble and its distilled students, a fine-tune, a final benchmark), the
+[campaign recipes](campaigns/index.md) describe the stages, the work between them and the questions each
+stage puts to you.
+
 ## Budget
 
 `budget.evaluations` counts full training runs. Some defaults scale with it.
