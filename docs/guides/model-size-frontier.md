@@ -6,7 +6,7 @@ File: [`evoloop/skills/model-size-frontier/skill.yaml`](https://github.com/cameo
 
 ## When to use
 
-You need models for several budgets (a phone, a server, a screen of millions of inputs), or want to know what accuracy each size buys before choosing. For one cheaper model at a fixed score use model-efficiency.
+You need models for several budgets (a phone, a server, a screen of millions of inputs), or want to know what accuracy each size buys before choosing. For one cheaper model at a fixed score use model-efficiency; for students of a teacher or an ensemble across speeds, distillation-frontier.
 
 ## Usage
 
@@ -46,7 +46,8 @@ This text is added to every call to the role named. It is taken from the skill's
 
     The result of this search is a set of models, one for each band of size, each the best found in its band. A
     design is a success if it is the best in its band, even when a larger design scores higher. The bands are
-    steps of about fourfold in parameter count.
+    steps of about fourfold in parameter count, or of measured speed when the brief bands by speed. Parameter
+    count and speed often disagree: when what matters is time per input, band by measured speed.
 
 === "Writer"
 
@@ -61,6 +62,8 @@ This text is added to every call to the role named. It is taken from the skill's
 
     What is best at one size is often not best at another: do not assume the largest design's shape, shrunk, is
     the best small one. A local move should stay in its parent's band; say so if you mean to leave it.
+    Designs drift toward the cheap edge of a band because cheap designs train faster: in the slowest band, aim for
+    the slow end too, since that is where the band's extra accuracy is.
 
 === "Analyst"
 
@@ -88,6 +91,9 @@ And the writer is told, in the first half of the budget: "Put at least two desig
 
 - report `parameters` in result.json for every design; the bands are made from it
 - to band by speed instead, report `inference_speed.examples_per_s` and set strategy.descriptors to the name of that metric under diagnostics
+- measure speed the same way for every design: one GPU type, a fixed batch, the precision the model will be used at, and interleaved with a fixed reference network so that a ratio to the reference cancels the machine's load; time the reference in its own fastest precision (a reference slowed by an unsuited precision makes every design look faster than it is)
+- speeds measured during the search on mixed hardware are provisional: time the final designs together on one GPU type before drawing the curve
+- an alternative to one archive: one search per band, with the band's edges as limits and its own budget, so that slow bands are not starved by cheap ones
 - set `limits` for the smallest and largest size worth having, so that designs outside the range are not trained
 - `parameters` in every result. The report warns if no result has it.
 
@@ -106,7 +112,7 @@ The deliverable is a curve, not a point: the best design in each band of size. A
 | If | Use |
 |---|---|
 | one cheaper model at a fixed score is enough | [`model-efficiency`](model-efficiency.md) |
-| the sizes should be students of a teacher | add [`model-distillation`](model-distillation.md) to this one |
+| the sizes should be students of a teacher or an ensemble | [`distillation-frontier`](distillation-frontier.md) |
 
 Can be combined with [`model-distillation`](model-distillation.md): `run.skill: [model-size-frontier, model-distillation]`.
 
@@ -121,11 +127,12 @@ summary: Find the best model at each size (or speed), from very small to large, 
 domain: model
 objective: the best model at every size or speed across a broad range
 tags: [pareto, frontier, trade-off, size, speed, family, scaling, coverage]
-version: 1
+version: 2
 authors: [evoloop]
 when: >
   You need models for several budgets (a phone, a server, a screen of millions of inputs), or want to know what
-  accuracy each size buys before choosing. For one cheaper model at a fixed score use model-efficiency.
+  accuracy each size buys before choosing. For one cheaper model at a fixed score use model-efficiency; for
+  students of a teacher or an ensemble across speeds, distillation-frontier.
 settings:
   strategy:
     mechanism: archive
@@ -139,7 +146,8 @@ guidance:
   all: |
     The result of this search is a set of models, one for each band of size, each the best found in its band. A
     design is a success if it is the best in its band, even when a larger design scores higher. The bands are
-    steps of about fourfold in parameter count.
+    steps of about fourfold in parameter count, or of measured speed when the brief bands by speed. Parameter
+    count and speed often disagree: when what matters is time per input, band by measured speed.
   writer: |
     `thin_cells`, when present, lists the size bands with the fewest designs: aim a new design at one of them and
     say in `predicted_effect` what size you expect it to have.
@@ -150,6 +158,8 @@ guidance:
     - at the large end, add capacity where the errors say it is missing, not evenly.
     What is best at one size is often not best at another: do not assume the largest design's shape, shrunk, is
     the best small one. A local move should stay in its parent's band; say so if you mean to leave it.
+    Designs drift toward the cheap edge of a band because cheap designs train faster: in the slowest band, aim for
+    the slow end too, since that is where the band's extra accuracy is.
   analyst: |
     Describe the curve: where a fourfold increase in size still buys score and where it has stopped. Say which
     bands are well covered and which hold only one or two designs. Lessons are most useful in the form "at this
@@ -173,6 +183,9 @@ needs:
   adapter:
     - "report `parameters` in result.json for every design; the bands are made from it"
     - "to band by speed instead, report `inference_speed.examples_per_s` and set strategy.descriptors to the name of that metric under diagnostics"
+    - "measure speed the same way for every design: one GPU type, a fixed batch, the precision the model will be used at, and interleaved with a fixed reference network so that a ratio to the reference cancels the machine's load; time the reference in its own fastest precision (a reference slowed by an unsuited precision makes every design look faster than it is)"
+    - "speeds measured during the search on mixed hardware are provisional: time the final designs together on one GPU type before drawing the curve"
+    - "an alternative to one archive: one search per band, with the band's edges as limits and its own budget, so that slow bands are not starved by cheap ones"
     - "set `limits` for the smallest and largest size worth having, so that designs outside the range are not trained"
   figures: [parameters]
   references: []
@@ -195,6 +208,6 @@ reading: >
 instead:
   - if: one cheaper model at a fixed score is enough
     use: model-efficiency
-  - if: the sizes should be students of a teacher
-    use: "model-distillation, model-size-frontier"
+  - if: the sizes should be students of a teacher or an ensemble
+    use: distillation-frontier
 ```

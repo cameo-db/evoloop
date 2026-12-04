@@ -86,12 +86,14 @@ Set with `run.skill`.
 | `model-efficiency` | Design a smaller or faster student and train it to match the model you already have. The original model is the teacher. The student's architecture and its training against the teacher are both searched. |
 | `model-ensemble-members` | Find models that are each good and that make different errors from one another, so that averaging them gains more than averaging copies of the best one. |
 | `model-finetuning` | Start from a pretrained model and search over how to adapt it (what to freeze, what to add, the learning rates by layer, how long to train). |
+| `model-finetuning-replay` | Take a model trained on broad data and fine-tune it on a narrower part that matters most, with replay of the broad data so it keeps its general ability. Searches the recipe (what trains, the rates, what is replayed and how strongly), not the architecture. |
 | `model-mechanistic` | Improve a model that is interpretable by design, where the parameters stand for something (motifs in filters, a graph of interactions, rates and affinities in a biophysical model). The structure that carries the meaning is kept. |
 | `model-size-frontier` | Find the best model at each size (or speed), from very small to large, so that the result is a whole trade-off curve to choose from and not one winner. |
 | `model-training-recipe` | The architecture is fixed; the training recipe is open (the loss, the optimizer, the learning-rate schedule, regularization, augmentation). Between tuning numbers and changing the model. |
 | `algorithm-runtime` | Speed up a piece of code (or cut its memory) while its output stays correct. The score is a measured time; a design whose output is wrong is rejected, not scored. |
 | `bioinformatics-algorithm` | Improve a method that analyses biological data (an aligner, a caller, a peak finder, a quantifier, a scoring function) against a truth set, without breaking the conventions of the formats and coordinates it works in. |
 | `data-pipeline` | Speed up a multi-step data pipeline (reading, transforming, joining, writing) or cut its memory and cost, with its output unchanged. |
+| `distillation-frontier` | Distil a teacher, usually an ensemble, into students spread from the teachers' own speed to many times faster, so that the result is a trade-off curve of accuracy against inference speed. One search per speed band; students are scored on the measured validation data. |
 | `settings-tuning` | An agent tunes the hyperparameters of a fixed model, the architecture's (depth, widths, kernel sizes) and the training's (learning rate, weight decay, schedule), reading the results of earlier trials before choosing the next. |
 | `settings-tuning-bayesian` | A built-in Bayesian optimizer (TPE) draws each set of hyperparameters from the results of earlier trials. No agent is called, so the search costs compute only. |
 
@@ -142,6 +144,15 @@ schedule.local_mix = {"edit": 0.4, "settings": 0.45, "ablation": 0.15}
 schedule.novelty = 0.25
 ```
 
+**`model-finetuning-replay`**
+
+```
+schedule.local_mix = {"edit": 0.35, "settings": 0.5, "ablation": 0.15}
+schedule.novelty = 0.25
+space.preset = "custom"
+space.roles = {"loss": "open", "optimizer": "open", "schedule": "open", "augmentation": "open", "training": "open", "recipe": "open"}
+```
+
 **`model-mechanistic`**
 
 ```
@@ -190,6 +201,15 @@ schedule.novelty = 0.3
 evaluation.screen_keep = 1.0
 schedule.local_mix = {"edit": 0.7, "settings": 0.2, "ablation": 0.1}
 schedule.novelty = 0.3
+```
+
+**`distillation-frontier`**
+
+```
+report.columns = ["speed"]
+space.preset = "architecture_and_recipe"
+variation.approach_seeds = ["Find a recipe that works for students of this band's speed before varying the architecture: the mix of measured and teacher targets, the use of the ensemble's spread, the schedule.", "Use the band's whole range: a student at the slow edge of a band can be more accurate than one at the fast edge, and the band is judged by its best.", "Choose operators for the hardware's speed, not for parameter count: measured time per input is what places a student in a band."]
+variation.approaches = "fixed"
 ```
 
 **`settings-tuning`**

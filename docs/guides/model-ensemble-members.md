@@ -6,7 +6,7 @@ File: [`evoloop/skills/model-ensemble-members/skill.yaml`](https://github.com/ca
 
 ## When to use
 
-You will average several models (as a final predictor, or as the teacher for model-distillation) and want members that add to each other. Not for a single best model.
+You will average several models (as a final predictor, or as the teacher for model-distillation) and want members that add to each other. Not for a single best model. Often unnecessary: averaging the top models of an ordinary search already gains most of what an ensemble gives (in one campaign, the top 18 of a performance search, mostly one family, beat their best member by about 0.015 in correlation). Use this search when such an average gains little because its members fail on the same examples.
 
 ## Usage
 
@@ -84,6 +84,8 @@ And the writer is told, in the first half of the budget: "Found as many differen
 
 - report `signature` in result.json: a list of numbers saying where the model's errors fall (per class, per range of the target, or per held-out example); the groups are made from it
 - after the search, score the average of the best design of each group yourself; evoloop does not train or score ensembles
+- how many members, and how they are chosen (the best of each group, the top by score, all within the noise of the best), are the person's choices: show the average's gain at a few sizes before they choose
+- members retrained on more data than the search used should be retrained the same way, each with its own recipe; a member that fails or overflows in half precision is dropped or rerun at higher precision, not averaged in
 
 [Write the evaluator](../evaluator.md) · [Evaluator interface](../project-contract.md)
 
@@ -100,6 +102,7 @@ An ensemble gains only as far as its members are wrong in different places. So d
 | If | Use |
 |---|---|
 | you want one best model | [`model-performance`](model-performance.md) |
+| the top models of an ordinary search, averaged, already gain enough | [`model-performance`](model-performance.md) |
 
 Can be combined with [`model-distillation`](model-distillation.md): `run.skill: [model-ensemble-members, model-distillation]`.
 
@@ -114,11 +117,14 @@ summary: Find models that are each good and that make different errors from one 
 domain: model
 objective: a set of strong models whose errors do not coincide
 tags: [ensemble, diversity, behaviour, errors, averaging, teacher]
-version: 1
+version: 2
 authors: [evoloop]
 when: >
   You will average several models (as a final predictor, or as the teacher for model-distillation) and want
-  members that add to each other. Not for a single best model.
+  members that add to each other. Not for a single best model. Often unnecessary: averaging the top models of an
+  ordinary search already gains most of what an ensemble gives (in one campaign, the top 18 of a performance
+  search, mostly one family, beat their best member by about 0.015 in correlation). Use this search when such an
+  average gains little because its members fail on the same examples.
 settings:
   strategy:
     mechanism: archive
@@ -165,6 +171,8 @@ needs:
   adapter:
     - "report `signature` in result.json: a list of numbers saying where the model's errors fall (per class, per range of the target, or per held-out example); the groups are made from it"
     - "after the search, score the average of the best design of each group yourself; evoloop does not train or score ensembles"
+    - "how many members, and how they are chosen (the best of each group, the top by score, all within the noise of the best), are the person's choices: show the average's gain at a few sizes before they choose"
+    - "members retrained on more data than the search used should be retrained the same way, each with its own recipe; a member that fails or overflows in half precision is dropped or rerun at higher precision, not averaged in"
   figures: []
   references: []
 combines: [model-distillation]
@@ -183,5 +191,7 @@ reading: >
   average against the best single model.
 instead:
   - if: you want one best model
+    use: model-performance
+  - if: the top models of an ordinary search, averaged, already gain enough
     use: model-performance
 ```

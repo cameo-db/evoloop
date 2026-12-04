@@ -29,9 +29,9 @@ def resolved(folder=None, **answers):
 # --- the skills themselves ------------------------------------------------------------------------
 def test_every_built_in_skill_can_be_used_and_says_what_it_is_for():
     assert skill.names() == ["model-performance", "model-distillation", "model-efficiency", "model-ensemble-members",
-                             "model-finetuning", "model-mechanistic", "model-size-frontier", "model-training-recipe",
-                             "algorithm-runtime", "bioinformatics-algorithm", "data-pipeline", "settings-tuning",
-                             "settings-tuning-bayesian"]
+                             "model-finetuning", "model-finetuning-replay", "model-mechanistic", "model-size-frontier",
+                             "model-training-recipe", "algorithm-runtime", "bioinformatics-algorithm", "data-pipeline",
+                             "distillation-frontier", "settings-tuning", "settings-tuning-bayesian"]
     for name in skill.names():
         found, fault = skill.load(name)
         assert fault is None and found["name"] == name and len(found["summary"]) > 40
@@ -335,7 +335,7 @@ def test_the_library_can_be_listed_searched_and_read_by_a_program(tmp_path, caps
     assert main(["skills", "--search", "student teacher"]) == 0 and "model-distillation" in capsys.readouterr().out
     assert main(["skills", "--json"]) == 0
     rows = json.loads(capsys.readouterr().out)
-    assert len(rows) == 13 and set(rows[0]) >= {"name", "title", "domain", "objective", "tags", "version", "sets", "needs", "digest"}
+    assert len(rows) == 15 and set(rows[0]) >= {"name", "title", "domain", "objective", "tags", "version", "sets", "needs", "digest"}
     page = skill.library_markdown()
     assert all("### %s" % name in page for name in skill.names()) and "The guide for this goal" in page
     with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "skill-library.md"),

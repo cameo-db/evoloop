@@ -63,7 +63,8 @@ This text is added to every call to the role named. It is taken from the skill's
     - Give the student time. Students usually need a longer schedule and less regularization than the teacher had.
 
     State in `predicted_effect` the expected score and the expected size or speed. Do not propose a student
-    larger than the teacher.
+    larger than the teacher (when the teacher is an ensemble, a student larger than one member can be right:
+    that is model-distillation or distillation-frontier).
 
 === "Analyst"
 
@@ -92,6 +93,7 @@ And the writer is told, in the first half of the budget: "Try several efficient 
 
 - produce the teacher's outputs (run the original model, or read stored predictions) and train each student against them; mark the student's architecture and the distillation loss as open blocks
 - report `parameters` in result.json, and `inference_speed.examples_per_s` to rank on speed (then set strategy.second_metric to examples_per_s and strategy.second_direction to maximize)
+- measure speed on one GPU type, at a fixed batch and the precision the model will be used at, interleaved with a fixed reference network; time the reference in its own fastest precision
 - set `limits` for the largest size or lowest speed you accept, and put those figures in the first progress line so that a design outside them costs seconds
 - `parameters` in every result. The report warns if no result has it.
 - A leaderboard row for teacher, added with `evoloop reference`. The report warns if it is missing.
@@ -127,7 +129,7 @@ summary: Design a smaller or faster student and train it to match the model you 
 domain: model
 objective: a smaller or faster model that keeps the original's score
 tags: [efficiency, distillation, compression, student, teacher, size, speed, pareto]
-version: 3
+version: 4
 authors: [evoloop]
 when: >
   You have a model that scores well enough and costs too much to run. The aim is one cheaper model at about the
@@ -161,7 +163,8 @@ guidance:
       holds, and the teacher supplies it.
     - Give the student time. Students usually need a longer schedule and less regularization than the teacher had.
     State in `predicted_effect` the expected score and the expected size or speed. Do not propose a student
-    larger than the teacher.
+    larger than the teacher (when the teacher is an ensemble, a student larger than one member can be right:
+    that is model-distillation or distillation-frontier).
   analyst: |
     For each change say what it did to the score and to the size or speed, and whether the gain came from the
     architecture or from how the student was trained. Report the gap to the teacher and to the same student
@@ -187,6 +190,7 @@ needs:
   adapter:
     - "produce the teacher's outputs (run the original model, or read stored predictions) and train each student against them; mark the student's architecture and the distillation loss as open blocks"
     - "report `parameters` in result.json, and `inference_speed.examples_per_s` to rank on speed (then set strategy.second_metric to examples_per_s and strategy.second_direction to maximize)"
+    - "measure speed on one GPU type, at a fixed batch and the precision the model will be used at, interleaved with a fixed reference network; time the reference in its own fastest precision"
     - "set `limits` for the largest size or lowest speed you accept, and put those figures in the first progress line so that a design outside them costs seconds"
   figures: [parameters]
   references: ["teacher", "from scratch"]

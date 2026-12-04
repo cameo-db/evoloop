@@ -72,12 +72,15 @@ The writer and the analyst are also given these rules:
 | both scores stop improving early and stay poor | the model lacks capacity or a mechanism: widen, deepen, or add the missing range or interaction |
 | the same design gives very different scores on a re-check | the gain is within the noise: treat it as no gain, and prefer changes that reduce variance |
 | many designs fail the quick check or crash | the changes are too large for the frozen code around them: make smaller edits and keep shapes compatible |
+| a design's loss becomes not-a-number or infinite partway through training | it overflowed, often in half precision: add normalisation or clipping where activations grow, or say the design needs higher precision |
 
 And the writer is told, in the first half of the budget: "Cover different families of design; a rough version of each idea is enough to learn whether it has promise." In the second half: "Work on the two or three best families. Combine what each does well, and remove what ablations show is dead weight."
 
 ## Evaluator requirements
 
-The score only.
+- a search on a fixed random fraction of the training data is cheaper and, in the campaigns behind this note, ranked designs much as the full data would (rank correlation 0.95 to 0.99 between the fraction and the full-data retraining): the fraction, how it is drawn, and how many top designs are retrained on all the data afterwards are the person's choices
+- checkpoint every epoch (weights, optimizer, schedule, best state, random-generator states) and resume from it, so a preempted or time-limited job continues instead of restarting
+- on mixed hardware, scores of the same design differ slightly between nodes; set the noise floor from that, not from a rerun on the same node
 
 [Write the evaluator](../evaluator.md) · [Evaluator interface](../project-contract.md)
 
@@ -110,7 +113,7 @@ summary: Raise the validation score by whatever the open blocks allow. Size and 
 domain: model
 objective: the best score, nothing else weighed
 tags: [accuracy, performance, architecture, general]
-version: 2
+version: 3
 authors: [evoloop]
 when: >
   The default for model development. Choose something more specific when the goal is a smaller model
@@ -152,11 +155,16 @@ diagnose:
     do: "the gain is within the noise: treat it as no gain, and prefer changes that reduce variance"
   - see: "many designs fail the quick check or crash"
     do: "the changes are too large for the frozen code around them: make smaller edits and keep shapes compatible"
+  - see: "a design's loss becomes not-a-number or infinite partway through training"
+    do: "it overflowed, often in half precision: add normalisation or clipping where activations grow, or say the design needs higher precision"
 stages:
   early: "Cover different families of design; a rough version of each idea is enough to learn whether it has promise."
   late: "Work on the two or three best families. Combine what each does well, and remove what ablations show is dead weight."
 needs:
-  adapter: []
+  adapter:
+    - "a search on a fixed random fraction of the training data is cheaper and, in the campaigns behind this note, ranked designs much as the full data would (rank correlation 0.95 to 0.99 between the fraction and the full-data retraining): the fraction, how it is drawn, and how many top designs are retrained on all the data afterwards are the person's choices"
+    - "checkpoint every epoch (weights, optimizer, schedule, best state, random-generator states) and resume from it, so a preempted or time-limited job continues instead of restarting"
+    - "on mixed hardware, scores of the same design differ slightly between nodes; set the noise floor from that, not from a rerun on the same node"
   figures: []
   references: []
 combines: [model-training-recipe]
