@@ -57,6 +57,8 @@ and the file itself, with a link to it in the repository.
     |---|---|---|
     | [`model-ensemble-members`](guides/model-ensemble-members.md) | find models that fail differently | designs with different inductive biases |
     | [`model-mechanistic`](guides/model-mechanistic.md) | improve an interpretable or biophysical model | the form of each term, with every parameter keeping its meaning |
+    | [`model-mechanism-ensemble`](guides/model-mechanism-ensemble.md) | find the different mechanisms that fit as well as a reference model | physically different mechanisms, each on par; the simplest of each |
+    | [`model-rule-formula`](guides/model-rule-formula.md) | find a formula over measured inputs that carries to other systems | named terms with a limit on their number |
     | [`settings-tuning-bayesian`](guides/settings-tuning-bayesian.md) | tune hyperparameters with no agent calls | nothing: a built-in Bayesian optimizer (TPE) picks the values |
 
 Skills are plain files. When you choose one during setup, it is copied to `mysearch/skills/`, and the
@@ -87,7 +89,8 @@ Where a skill and a run type set the same thing, the skill's value is used.
 ## Campaigns of several searches
 
 When the goal needs more than one search (a search on a fraction of the data and a full-data retraining of
-the best, an ensemble and its distilled students, a fine-tune, a final benchmark), the
+the best, an ensemble and its distilled students, a fine-tune, a final benchmark; or a set of mechanistic models
+built by one search and narrowed by a test planned in advance), the
 [campaign recipes](campaigns/index.md) describe the stages, the work between them and the questions each
 stage puts to you.
 

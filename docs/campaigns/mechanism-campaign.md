@@ -1,0 +1,1 @@
+--8<-- "evoloop/campaigns/mechanism-campaign.md"

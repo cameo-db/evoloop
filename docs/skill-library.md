@@ -10,7 +10,9 @@ Every skill that comes with evoloop. This page is written from the skill files t
 | [`model-ensemble-members`](#model-ensemble-members) | model | a set of strong models whose errors do not coincide |
 | [`model-finetuning`](#model-finetuning) | model | the best score on a task starting from a pretrained model |
 | [`model-finetuning-replay`](#model-finetuning-replay) | model | a better score on the narrow task while the broad score is kept |
+| [`model-mechanism-ensemble`](#model-mechanism-ensemble) | model | many mechanistically different models, each on par with the reference on held-out data |
 | [`model-mechanistic`](#model-mechanistic) | model | a better fit without losing what the parameters mean |
+| [`model-rule-formula`](#model-rule-formula) | model | a formula with few terms that predicts held-out data and transfers to unseen systems |
 | [`model-size-frontier`](#model-size-frontier) | model | the best model at every size or speed across a broad range |
 | [`model-training-recipe`](#model-training-recipe) | model | a better score from the same architecture, by training it better |
 | [`algorithm-runtime`](#algorithm-runtime) | algorithm | the same results in less time or memory |
@@ -136,6 +138,25 @@ Every skill that comes with evoloop. This page is written from the skill files t
 
 [The guide for this goal](guides/model-finetuning-replay.md) has the starting brief, the advice the agents are given and the diagnoses in full.
 
+### model-mechanism-ensemble
+
+**Find many different mechanisms that fit as well as the reference.** Find mechanistic models (biophysical, kinetic, rule-based) that differ in mechanism and all fit the data as well as a published reference model. The result is the set of mechanisms the data allow, not one winner.
+
+*When to choose it.* You have a reference mechanistic model and want to know which other mechanisms the same data allow, to narrow them later with a test or a new measurement. Not for making one model fit better (model-mechanistic), and not for members of a predictive ensemble to be averaged (model-ensemble-members).
+
+| | |
+|---|---|
+| File | [`evoloop/skills/model-mechanism-ensemble/skill.yaml`](https://github.com/cameo-db/evoloop/blob/main/evoloop/skills/model-mechanism-ensemble/skill.yaml) ([raw](https://raw.githubusercontent.com/cameo-db/evoloop/main/evoloop/skills/model-mechanism-ensemble/skill.yaml)) |
+| Tags | mechanistic, biophysical, kinetic, ensemble, hypotheses, identifiability, model uncertainty, competing mechanisms |
+| Sets | `schedule.local_mix`, `schedule.novelty`, `schedule.novelty_measure`, `schedule.phases`, `space.must_keep`, `space.preset`, `strategy.descriptors`, `strategy.mechanism` |
+| Guidance for | all, analyst, strategist, writer |
+| Diagnoses | 7, in the guide |
+| Needs from the evaluator | the reference model is the unedited base code, so it is evaluated as the baseline; set the bar from it: on par means held-out loss no worse than the reference's plus a margin the person chose (campaign recipe observation-model, O3); report `gain_over_reference` and `on_par`; report `signature` in result.json: the design's predictions on a fixed panel of conditions, relative to the reference's, scaled by the measurement noise; include conditions that were never measured. Classes of equivalent designs are made from it; report every fitted parameter with a flag when it is at a bound, and `parameters` as the number of free parameters; where the units are true replicates, fit each separately and report each one's loss on the other's held-out data: membership of the final set is decided on losses the search did not optimise. Where units are different systems (subjects, cells), keep a membership-check split no agent sees; do not compute losses on the data held back for the narrowing test during the search; a frozen script computes them afterwards from the stored designs. If they are stored per design, keep them under diagnostics.hidden and out of evaluation.test_metrics; fix the fit protocol (starts, tolerances, bounds, seed) in the frozen evaluator, with at least two starts, and check that several starts of the reference reach one loss; make the evaluator resume per replicate or per sample; a fit that restarts from the beginning after each time limit can hold the search open; the membership rule, the classes and the test that narrows the set are decided after the search, by the person: see the campaign recipes mechanism-campaign, ensemble-membership and narrowing-test |
+| Goes well with | any |
+| Not with | `settings-tuning`, `model-mechanistic`, `model-ensemble-members` |
+
+[The guide for this goal](guides/model-mechanism-ensemble.md) has the starting brief, the advice the agents are given and the diagnoses in full.
+
 ### model-mechanistic
 
 **Improve an interpretable or biophysical model.** Improve a model that is interpretable by design, where the parameters stand for something (motifs in filters, a graph of interactions, rates and affinities in a biophysical model). The structure that carries the meaning is kept.
@@ -148,12 +169,31 @@ Every skill that comes with evoloop. This page is written from the skill files t
 | Tags | interpretable, mechanistic, biophysical, motifs, interactions, constraints |
 | Sets | `schedule.local_mix`, `schedule.novelty`, `space.must_keep`, `space.preset` |
 | Guidance for | all, analyst, strategist, writer |
-| Diagnoses | 5, in the guide |
+| Diagnoses | 6, in the guide |
 | Needs from the evaluator | optional, and worth doing: report a figure of how well the parts match what is known (the share of filters matching known motifs, recovered interactions, parameters within physical ranges) under diagnostics; it can then be a leaderboard column, a speciality metric, or the second figure of the pareto strategy; report `signature` (where the errors fall) so that designs with the same failure are told apart from ones that fail differently; mark as open only the blocks that define the interpretable parts and their combination; leave the data handling and the evaluation frozen |
 | Goes well with | any |
-| Not with | `settings-tuning` |
+| Not with | `settings-tuning`, `model-mechanism-ensemble`, `model-rule-formula` |
 
 [The guide for this goal](guides/model-mechanistic.md) has the starting brief, the advice the agents are given and the diagnoses in full.
+
+### model-rule-formula
+
+**Find a formula over measured inputs that carries to other systems.** Find a short rule or formula that predicts a measurement from other measured quantities (signal tracks, features, covariates), with a few fitted weights, and that still holds when applied unchanged to systems the search never saw.
+
+*When to choose it.* What you want to keep at the end is a formula a person can write down, built on one system and expected to work on others (other cell types, tissues, sites, cohorts). Not for a network, and not for a mechanistic model with internal states (model-mechanistic, model-mechanism-ensemble).
+
+| | |
+|---|---|
+| File | [`evoloop/skills/model-rule-formula/skill.yaml`](https://github.com/cameo-db/evoloop/blob/main/evoloop/skills/model-rule-formula/skill.yaml) ([raw](https://raw.githubusercontent.com/cameo-db/evoloop/main/evoloop/skills/model-rule-formula/skill.yaml)) |
+| Tags | formula, rules, symbolic, transfer, generalisation, interpretable, features, regression |
+| Sets | `schedule.local_mix`, `schedule.novelty`, `space.must_keep`, `space.preset` |
+| Guidance for | all, analyst, strategist, writer |
+| Diagnoses | 5, in the guide |
+| Needs from the evaluator | provide the inputs on a common scale across systems (for instance, each input normalised to the fit system's distribution) and say so in the task; decide it before the search, because it can change transfer more than any formula does; report `parameters` as the number of terms, and enforce the task's limit on terms; report the scores on unseen systems under diagnostics.hidden; the search does not see them and nothing is chosen on them; carry reference rows: a plain regression on simple terms of the same inputs, the replicate ceiling, and any published formula; sample the fit data so that every range of the target counts, if the score is computed per range |
+| Goes well with | `model-size-frontier` |
+| Not with | `settings-tuning`, `model-mechanistic`, `model-mechanism-ensemble` |
+
+[The guide for this goal](guides/model-rule-formula.md) has the starting brief, the advice the agents are given and the diagnoses in full.
 
 ### model-size-frontier
 
@@ -292,7 +332,7 @@ Every skill that comes with evoloop. This page is written from the skill files t
 | Diagnoses | 5, in the guide |
 | Needs from the evaluator | every hyperparameter to tune must sit in a marked params block (one dict of numbers, true/false or text); report the parameter count, so that a change of width or depth shows its cost; for tuning with no agent calls, use the settings-tuning-bayesian skill |
 | Goes well with | any |
-| Not with | `settings-tuning-bayesian`, `model-performance`, `model-distillation`, `model-efficiency`, `model-size-frontier`, `model-mechanistic`, `model-training-recipe`, `model-ensemble-members`, `model-finetuning`, `algorithm-runtime`, `bioinformatics-algorithm`, `data-pipeline` |
+| Not with | `settings-tuning-bayesian`, `model-performance`, `model-distillation`, `model-efficiency`, `model-size-frontier`, `model-mechanistic`, `model-mechanism-ensemble`, `model-rule-formula`, `model-training-recipe`, `model-ensemble-members`, `model-finetuning`, `algorithm-runtime`, `bioinformatics-algorithm`, `data-pipeline` |
 
 [The guide for this goal](guides/settings-tuning.md) has the starting brief, the advice the agents are given and the diagnoses in full.
 
@@ -311,6 +351,6 @@ Every skill that comes with evoloop. This page is written from the skill files t
 | Diagnoses | 4, in the guide |
 | Needs from the evaluator | every setting to tune must sit in a marked params block (one dict of numbers, true/false or text); give bounds for settings that must stay in a range with `space.ranges`, e.g. {"fit.lr": [0.00001, 0.1]}; without one a setting may move a hundredfold either way; to stop poor settings early, report progress and set `evaluation.ladder` |
 | Goes well with | any |
-| Not with | `settings-tuning`, `model-performance`, `model-distillation`, `model-efficiency`, `model-size-frontier`, `model-mechanistic`, `model-training-recipe`, `model-ensemble-members`, `model-finetuning`, `algorithm-runtime`, `bioinformatics-algorithm`, `data-pipeline` |
+| Not with | `settings-tuning`, `model-performance`, `model-distillation`, `model-efficiency`, `model-size-frontier`, `model-mechanistic`, `model-mechanism-ensemble`, `model-rule-formula`, `model-training-recipe`, `model-ensemble-members`, `model-finetuning`, `algorithm-runtime`, `bioinformatics-algorithm`, `data-pipeline` |
 
 [The guide for this goal](guides/settings-tuning-bayesian.md) has the starting brief, the advice the agents are given and the diagnoses in full.

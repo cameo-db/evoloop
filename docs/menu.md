@@ -87,7 +87,9 @@ Set with `run.skill`.
 | `model-ensemble-members` | Find models that are each good and that make different errors from one another, so that averaging them gains more than averaging copies of the best one. |
 | `model-finetuning` | Start from a pretrained model and search over how to adapt it (what to freeze, what to add, the learning rates by layer, how long to train). |
 | `model-finetuning-replay` | Take a model trained on broad data and fine-tune it on a narrower part that matters most, with replay of the broad data so it keeps its general ability. Searches the recipe (what trains, the rates, what is replayed and how strongly), not the architecture. |
+| `model-mechanism-ensemble` | Find mechanistic models (biophysical, kinetic, rule-based) that differ in mechanism and all fit the data as well as a published reference model. The result is the set of mechanisms the data allow, not one winner. |
 | `model-mechanistic` | Improve a model that is interpretable by design, where the parameters stand for something (motifs in filters, a graph of interactions, rates and affinities in a biophysical model). The structure that carries the meaning is kept. |
+| `model-rule-formula` | Find a short rule or formula that predicts a measurement from other measured quantities (signal tracks, features, covariates), with a few fitted weights, and that still holds when applied unchanged to systems the search never saw. |
 | `model-size-frontier` | Find the best model at each size (or speed), from very small to large, so that the result is a whole trade-off curve to choose from and not one winner. |
 | `model-training-recipe` | The architecture is fixed; the training recipe is open (the loss, the optimizer, the learning-rate schedule, regularization, augmentation). Between tuning numbers and changing the model. |
 | `algorithm-runtime` | Speed up a piece of code (or cut its memory) while its output stays correct. The score is a measured time; a design whose output is wrong is rejected, not scored. |
@@ -153,12 +155,34 @@ space.preset = "custom"
 space.roles = {"loss": "open", "optimizer": "open", "schedule": "open", "augmentation": "open", "training": "open", "recipe": "open"}
 ```
 
+**`model-mechanism-ensemble`**
+
+```
+schedule.local_mix = {"edit": 0.4, "settings": 0.1, "ablation": 0.5}
+schedule.novelty = 0.6
+schedule.novelty_measure = "behaviour"
+schedule.phases = [{"until": 0.6, "new": 0.6, "cross": 0.1, "local": 0.3}, {"until": 1.0, "new": 0.35, "cross": 0.15, "local": 0.5}]
+space.must_keep = ["Every parameter has a stated physical meaning and unit (an energy, a rate, an affinity, a concentration, a length), and a range that is physically possible.", "Every optional term has its null value (zero energy, zero lag, an unlimited pool, no coupling) inside its parameter range, so that the fit can switch the term off.", "The measurement model, the data handling and the fit protocol stay as they are: a design is a mechanism, not a correction of the assay."]
+space.preset = "template"
+strategy.descriptors = ["family", "size", "behaviour"]
+strategy.mechanism = "archive"
+```
+
 **`model-mechanistic`**
 
 ```
 schedule.local_mix = {"edit": 0.45, "settings": 0.25, "ablation": 0.3}
 schedule.novelty = 0.2
 space.must_keep = ["Every learned parameter keeps a stated meaning (a motif, an interaction, a rate, an affinity, a concentration). Do not add a component whose parameters cannot be read this way, such as a dense network between the interpretable parts and the output.", "Keep the constraints that make the parts readable: signs, non-negativity, normalisation, saturation, conservation, units."]
+space.preset = "template"
+```
+
+**`model-rule-formula`**
+
+```
+schedule.local_mix = {"edit": 0.45, "settings": 0.1, "ablation": 0.45}
+schedule.novelty = 0.4
+space.must_keep = ["The model is a list of named terms, each computed from the measured inputs by stated primitives, combined with fitted weights. No hidden layers, no per-example or per-item parameters.", "The number of terms stays within the task's limit, and the constants tuned inside terms stay within theirs.", "Inputs are used on the common scale the evaluator provides; a term must not depend on a property of the fit system that other systems lack."]
 space.preset = "template"
 ```
 
