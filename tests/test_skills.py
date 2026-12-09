@@ -29,7 +29,8 @@ def resolved(folder=None, **answers):
 # --- the skills themselves ------------------------------------------------------------------------
 def test_every_built_in_skill_can_be_used_and_says_what_it_is_for():
     assert skill.names() == ["model-performance", "model-distillation", "model-efficiency", "model-ensemble-members",
-                             "model-finetuning", "model-finetuning-replay", "model-mechanistic", "model-size-frontier",
+                             "model-finetuning", "model-finetuning-replay", "model-mechanism-ensemble", "model-mechanistic",
+                             "model-rule-formula", "model-size-frontier",
                              "model-training-recipe", "algorithm-runtime", "bioinformatics-algorithm", "data-pipeline",
                              "distillation-frontier", "settings-tuning", "settings-tuning-bayesian"]
     for name in skill.names():
@@ -184,6 +185,9 @@ def test_setup_suggests_a_skill_from_the_words_of_the_goal(tmp_path):
                          ("Make the model faster at the same accuracy.", "model-efficiency"),
                          ("An interpretable model whose filters are motifs.", "model-mechanistic"),
                          ("A biophysical model of binding.", "model-mechanistic"),
+                         ("The set of mechanisms the data allow, on par with the published model.", "model-mechanism-ensemble"),
+                         ("Competing biophysical hypotheses for the same data.", "model-mechanism-ensemble"),
+                         ("A formula over the tracks that carries to other cell types.", "model-rule-formula"),
                          ("Get the best correlation on held-out data.", "model-performance")):
         brief = form.load_brief(folder)
         form.put(brief, "objective.goal", goal)
@@ -335,7 +339,7 @@ def test_the_library_can_be_listed_searched_and_read_by_a_program(tmp_path, caps
     assert main(["skills", "--search", "student teacher"]) == 0 and "model-distillation" in capsys.readouterr().out
     assert main(["skills", "--json"]) == 0
     rows = json.loads(capsys.readouterr().out)
-    assert len(rows) == 15 and set(rows[0]) >= {"name", "title", "domain", "objective", "tags", "version", "sets", "needs", "digest"}
+    assert len(rows) == 17 and set(rows[0]) >= {"name", "title", "domain", "objective", "tags", "version", "sets", "needs", "digest"}
     page = skill.library_markdown()
     assert all("### %s" % name in page for name in skill.names()) and "The guide for this goal" in page
     with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "skill-library.md"),

@@ -127,6 +127,8 @@ it, and several can be merged into one file.
 | [`model-size-frontier`](evoloop/skills/model-size-frontier/skill.yaml) | find the best model at each of several sizes |
 | [`model-ensemble-members`](evoloop/skills/model-ensemble-members/skill.yaml) | find good models that fail differently |
 | [`model-mechanistic`](evoloop/skills/model-mechanistic/skill.yaml) | improve an interpretable or biophysical model |
+| [`model-mechanism-ensemble`](evoloop/skills/model-mechanism-ensemble/skill.yaml) | find the different mechanisms that fit as well as a reference model |
+| [`model-rule-formula`](evoloop/skills/model-rule-formula/skill.yaml) | find a formula over measured inputs that carries to other systems |
 | [`algorithm-runtime`](evoloop/skills/algorithm-runtime/skill.yaml) | make an algorithm faster with the same output |
 | [`bioinformatics-algorithm`](evoloop/skills/bioinformatics-algorithm/skill.yaml) | improve a bioinformatics method against a truth set |
 | [`data-pipeline`](evoloop/skills/data-pipeline/skill.yaml) | make a data pipeline faster or cheaper |

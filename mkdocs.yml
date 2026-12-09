@@ -81,6 +81,8 @@ nav:
       - Other skills:
           - Ensemble members: guides/model-ensemble-members.md
           - Interpretable or biophysical models: guides/model-mechanistic.md
+          - A set of mechanisms that fit equally well: guides/model-mechanism-ensemble.md
+          - Formulas that carry to other systems: guides/model-rule-formula.md
           - Bayesian tuning without agents: guides/settings-tuning-bayesian.md
       - Custom skills:
           - Write a skill: custom-skills.md
@@ -91,6 +93,11 @@ nav:
       - From a dataset to a final model: campaigns/full-pipeline.md
       - Search on a proxy, retrain in full: campaigns/downsample-model-search.md
       - Distil an ensemble into fast students: campaigns/ensemble-distill.md
+      - An ensemble of mechanisms, narrowed by a test: campaigns/mechanism-campaign.md
+      - Headroom before a mechanistic search: campaigns/headroom-check.md
+      - The score and the measurement model: campaigns/observation-model.md
+      - Which models the data allow: campaigns/ensemble-membership.md
+      - A frozen narrowing test: campaigns/narrowing-test.md
   - Manual setup:
       - Set up a search by hand: setting-up.md
       - Write the evaluator: evaluator.md

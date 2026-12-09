@@ -69,7 +69,7 @@ needs:
   figures: []
   references: []
 combines: []
-conflicts: [settings-tuning-bayesian, model-performance, model-distillation, model-efficiency, model-size-frontier, model-mechanistic, model-training-recipe, model-ensemble-members, model-finetuning, algorithm-runtime, bioinformatics-algorithm, data-pipeline]
+conflicts: [settings-tuning-bayesian, model-performance, model-distillation, model-efficiency, model-size-frontier, model-mechanistic, model-mechanism-ensemble, model-rule-formula, model-training-recipe, model-ensemble-members, model-finetuning, algorithm-runtime, bioinformatics-algorithm, data-pipeline]
 goal: Tune hyperparameters
 start:
   run_type: settings_only

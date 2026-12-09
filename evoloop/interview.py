@@ -32,6 +32,10 @@ LOWER_IS_BETTER = ("mse", "perplexity", "loss", "runtime_s")
 
 # Words in a goal that point to a kind of optimization, most specific first.
 SKILL_HINTS = [("model-distillation", r"distil\w*|student|teacher"),
+               ("model-mechanism-ensemble", r"(set|ensemble|range|diversity) of (\w+ )?(mechanis\w*|biophysic\w*|kinetic)"
+                                            r"|(competing|alternative|rival|different) (mechanis\w*|hypothes\w*|biophysic\w*)"
+                                            r"|mechanis\w* (the data|that fit)|on par with the (published|reference)"),
+               ("model-rule-formula", r"\bformula\w*|\brules?\b|rule-based|symbolic"),
                ("model-ensemble-members", r"ensembl\w*"),
                ("model-size-frontier", r"pareto|trade-?offs?|frontier|range of sizes|across sizes|family of models|at each size"),
                ("model-finetuning", r"fine-?tun\w*|pretrained|pre-trained|foundation model"),
