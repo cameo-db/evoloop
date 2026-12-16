@@ -1,0 +1,65 @@
+# Versions
+
+evoloop is installed from its repository, so a version is a tag on
+[GitHub](https://github.com/cameo-db/evoloop/tags). The package named `evoloop` on PyPI is a different
+project.
+
+## Which version you have
+
+```
+python -c "import evoloop; print(evoloop.__version__)"
+git describe --tags
+```
+
+The first prints the version number. The second, run in your clone, also says how far the clone is
+past that version: `v0.2.0-11-g20fceb7` is eleven commits after 0.2.0, at revision `20fceb7`.
+
+A run folder does not record which version of evoloop wrote it. When you report a search, give the
+output of `git describe --tags` with it.
+
+## Install a given version
+
+```
+git clone https://github.com/cameo-db/evoloop.git
+cd evoloop
+git checkout v0.2.0
+python -m pip install -e .
+```
+
+Leave out the `git checkout` line for the current development version.
+
+## Documentation
+
+| Address | Describes |
+|---|---|
+| [evoloop.readthedocs.io/en/stable](https://evoloop.readthedocs.io/en/stable/) | the newest tagged version |
+| [evoloop.readthedocs.io/en/latest](https://evoloop.readthedocs.io/en/latest/) | the `main` branch, which can be ahead of any tag |
+
+The pages for a version are also in its tag, under `docs/`.
+
+## Changes
+
+### 0.2.1
+
+December 2026.
+
+- **Fitting a design a second time is a choice.** By default every design is fitted once and the whole
+  budget goes to new designs. The setup asks one question, `evaluation.repeats`, and only a yes brings
+  the four settings that spend evaluations on repeats: `evaluation.noise_fits`,
+  `evaluation.recheck_every`, `evaluation.retire_recheck` and `evaluation.final_refits`.
+  [Noise floor](noise.md)
+- **Changed behaviour:** in 0.2.0 the leader was fitted again every 20 designs whenever
+  `harness.level` was `full`. That no longer happens unless `evaluation.recheck_every` is set. A brief
+  written for 0.2.0 that relied on it needs `evaluation.recheck_every: 20`.
+- A lineage's count of moves without a gain takes a design fitted more than once at the mean of its
+  fits.
+- Four skills added, for seventeen in all: `distillation-frontier`, `model-finetuning-replay`,
+  `model-mechanism-ensemble` and `model-rule-formula`. The guidance in the earlier skills was revised.
+  [Skill library](skill-library.md)
+- [Campaign recipes](campaigns/index.md): eight pages on work that takes more than one search.
+- [Which coding agent](get-started.md#which-coding-agent): how Claude Code, Codex, Gemini and other
+  coding agents find the setup instructions, and a `GEMINI.md` that points to them.
+
+### 0.2.0
+
+30 November 2026, revision `2cc5ec2`. The first tagged version.

@@ -67,7 +67,7 @@ The way to use evoloop is through a coding agent. You say what you want to impro
 search up with you, and nothing is spent until you approve a plan. You do not need to read the code or
 learn the commands.
 
-Clone evoloop and open it in [Claude Code](https://claude.com/claude-code):
+Clone evoloop and open it in a coding agent, here [Claude Code](https://claude.com/claude-code):
 
 ```
 git clone https://github.com/cameo-db/evoloop.git
@@ -87,9 +87,14 @@ hard limits. Nothing is filled in without being put to you. It marks the code, w
 proves the setup with a dry run, and shows you the plan. After you approve, it starts the
 search, watches it, and turns your feedback into changes to the running search.
 
-You need an Anthropic API key or a Claude Code login for the agents, and a workstation or a Slurm
-cluster to run on. Install from this repository; the package named `evoloop` on PyPI is a different
-project.
+Any coding agent that can read files and run commands can do the setup. Codex reads `AGENTS.md` by
+itself, Claude Code and Gemini are pointed to it by `CLAUDE.md` and `GEMINI.md`, and any other agent
+can be told to read it. The agents inside a search are separate from the coding agent you talk to: in
+this version they run on Anthropic models only, and need an Anthropic API key or a Claude Code login.
+[Which coding agent](https://evoloop.readthedocs.io/en/latest/get-started/#which-coding-agent)
+
+You also need a workstation or a Slurm cluster to run on. Install from this repository; the package
+named `evoloop` on PyPI is a different project.
 
 To watch a search run first, the built-in example trains small classifiers on a toy dataset in about
 half a minute, with no API key and no GPU:

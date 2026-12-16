@@ -17,6 +17,7 @@ Lookup tools:
 | [Skill file format](skill-format.md) | the fields of a `skill.yaml` |
 | [Skill library](skill-library.md) | every goal that ships with evoloop |
 | [Models and prices](models.md) | which Claude models, at what effort and cost |
+| [Versions](versions.md) | which version you have, how to install one, and what changed |
 | [Code map](code.md) | every module and its public functions, linked to the source |
 | [Glossary](glossary.md) | the words evoloop uses in a particular sense |
 | [Limitations](limitations.md) | the disclaimer, and the limits of the method |

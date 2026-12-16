@@ -209,7 +209,7 @@ code can change.
 
 A skill is a file of search settings and agent guidance for one goal: raising a score, distilling a
 teacher into a student, mapping an accuracy-size frontier, fine-tuning, speeding up an algorithm.
-evoloop runs without one. With one, you supply less yourself. The library has thirteen, and the one you
+evoloop runs without one. With one, you supply less yourself. The library has seventeen, and the one you
 choose is copied into your search folder, where you can edit it. You can also write your own, for any
 goal, without following the library.
 
@@ -217,14 +217,15 @@ goal, without following the library.
 
 ## Running a search
 
-The simplest way is from Claude Code. Open the repository there and say what you want to optimize. It
-marks the code with you, writes the evaluator, asks the setup questions, and shows you a plan with a
-cost estimate. Nothing is spent until you approve the plan. Claude Code then launches the search,
-reports on it, and turns your feedback into changes to the running search. Every step is also a
-command you can run yourself.
+The simplest way is from a coding agent such as Claude Code. Open the repository there and say what
+you want to optimize. The agent marks the code with you, writes the evaluator, asks the setup
+questions, and shows you a plan with a cost estimate. Nothing is spent until you approve the plan. The
+agent then launches the search, reports on it, and turns your feedback into changes to the running
+search. Every step is also a command you can run yourself.
 
-Training runs on a workstation or a Slurm cluster, one job per design. The agents need an Anthropic API
-key or a Claude Code login.
+Training runs on a workstation or a Slurm cluster, one job per design. The agents inside a search run
+on Anthropic models, whichever coding agent you set it up with: they need an Anthropic API key or a
+Claude Code login.
 
 [Get started →](get-started.md) · [Monitor and steer a search →](steering.md) · [Budget and cost →](cost.md)
 
