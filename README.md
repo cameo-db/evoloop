@@ -28,14 +28,15 @@ version of the code and reports its score. For a model, the marked parts might b
 loss or the training recipe, and the evaluator trains the model and reports its validation score.
 evoloop then runs an evolutionary search over the marked parts.
 
-<p align="center"><img src="docs/assets/loop.svg" alt="The evoloop loop: the writer agent proposes new code, your training script trains it, the validation metric scores it, and the analyst and strategist agents return lessons to the writer. Code chooses the parents from the lineages." width="820"></p>
+<p align="center"><img src="docs/assets/loop.svg" alt="How a search runs: the controller, which is code, sends the writer a request and gets proposed code back, checks it, and sends the design to your evaluator, which returns a score. Every design and result goes into the run records, which the researcher steers and reads, and from which an optional analyst and strategist return lessons and schedule changes." width="820"></p>
 
-A search repeats four steps until its budget of training runs is spent. The *writer* agent proposes a
-design: an edit to a parent, a crossover of two parents, or something new. The evaluator trains it as
-a job on your GPUs, alongside others. The design is scored on your validation metric and ranked. Every
-few designs the *analyst* agent summarizes what has and has not worked, and the writer reads those
-lessons before its next proposal. A *strategist* agent can shift effort between new designs and
-refinement.
+A search repeats the same steps until its budget of evaluations is spent. The *controller*, which is
+code, picks the kind of change and the parents. The *writer*, an LLM call, returns the code: an edit to
+a parent, a crossover of two parents, or something new. The controller checks the edit, and your
+evaluator fits and scores the design as a job, alongside others. Every result goes into the run
+records, and the next proposal is made from them. Every few designs an *analyst* agent summarizes what
+has and has not worked, and the writer reads those lessons. A *strategist* agent can shift effort
+between new designs and refinement.
 
 The agents propose and advise. Everything else is deterministic code: choosing which designs become
 parents, rejecting any proposal that edits code you did not mark, stopping weak training runs early,

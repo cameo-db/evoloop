@@ -4,7 +4,13 @@ evoloop has four parts. The *controller* is a Python process that runs the searc
 LLM calls that the controller makes. The *evaluator* is your script, which the controller runs as
 jobs. The *run folder* holds everything the search knows, as files.
 
-![The loop: the writer agent proposes new code, your training script trains it, the validation metric scores it, and the analyst and strategist agents return lessons to the writer. Code chooses the parents from the lineages.](assets/loop.svg)
+![How a search runs: the controller, which is code, sends the writer a request and gets proposed code back, checks it, and sends the design to your evaluator, which returns a score. Every design and result goes into the run records, which the researcher steers and reads, and from which an optional analyst and strategist return lessons and schedule changes.](assets/loop.svg)
+
+Read the figure from the controller outwards. It sends the writer a request and gets code back, sends
+the checked design to the evaluator and gets a score back, and writes every design and result to the
+run records, which are the files in the run folder. Your brief and your steering go into those files,
+and the leaderboard is read from them. The analyst and strategist are optional: they read the results
+every few designs and return lessons for the writer and changes to the schedule.
 
 This page follows one design through the loop and then describes each part.
 
