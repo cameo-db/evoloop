@@ -39,6 +39,13 @@ The pages for a version are also in its tag, under `docs/`.
 
 ## Changes
 
+### Since 0.2.1
+
+On `main`, not yet in a tagged version.
+
+- The figure of the loop on the home page, in the README and on [How it works](how-it-works.md) is
+  redrawn with the controller at the centre. No behaviour changed.
+
 ### 0.2.1
 
 December 2026.
