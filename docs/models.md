@@ -124,6 +124,11 @@ to trust it.
 
 ## Backends
 
+The agents inside a search run on Anthropic models, through one of two backends. This is independent of
+the [coding agent](get-started.md#which-coding-agent) you set the search up with: a search set up from
+Codex or Gemini still calls Anthropic models for its writer, analyst and strategist. A backend for
+another provider is a class with `call` in `evoloop/model/`: [Extending evoloop](extending.md).
+
 | `agents.backend` | Model and effort are sent as | Cost comes from |
 |---|---|---|
 | `anthropic_api` | the Messages API's `model`, and `output_config.effort` | tokens in the reply, times your price or the list's |

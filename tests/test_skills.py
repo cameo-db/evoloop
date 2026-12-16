@@ -410,6 +410,11 @@ def test_the_front_page_table_of_skills_is_read_from_the_files():
     assert "| `pareto` | `architecture_and_recipe` |" in table and "skills/model-efficiency/skill.yaml" in table
     with open(os.path.join(root, "docs", "generated", "skills-table.md"), encoding="utf-8") as handle:
         assert handle.read() == table, "docs/generated/skills-table.md is stale: evoloop skills --table > docs/generated/skills-table.md"
+    words = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+             "seventeen eighteen nineteen twenty").split()
+    with open(os.path.join(root, "docs", "index.md"), encoding="utf-8") as handle:      # the count on the home page
+        assert "The library has %s," % words[len(skill.names())] in handle.read(), \
+            "docs/index.md gives the wrong number of library skills: there are %d" % len(skill.names())
     with open(os.path.join(root, "docs", "options.md"), encoding="utf-8") as handle:
         front = handle.read()
     assert 'generated/skills-table.md' in front

@@ -8,9 +8,11 @@ learn the commands.
 
 - A project with code you want to improve and a way to tell whether a version is better. For a model,
   that is a training script and a validation metric.
-- [Claude Code](https://claude.com/claude-code), or another coding agent that can read files and run
-  commands.
-- An Anthropic API key or a Claude Code login, for the agents inside the search.
+- A coding agent that can read files and run commands: [Claude Code](https://claude.com/claude-code),
+  Codex, Gemini or another. [Which coding agent](#which-coding-agent) says how each finds its
+  instructions.
+- An Anthropic API key or a Claude Code login, for the agents inside the search. These are separate
+  from the coding agent you talk to, and in this version they run on Anthropic models only.
 - Somewhere to run it: a workstation or a Slurm cluster.
 
 ## Start
@@ -29,6 +31,31 @@ Then say what you want, in your own words. For example:
 > without making the model larger.
 
 The repository carries instructions for the agent, so it knows how to proceed from there.
+
+## Which coding agent
+
+Two kinds of agent are involved, and they are chosen separately.
+
+| | What it does | What it can be |
+|---|---|---|
+| The coding agent you talk to | sets the search up with you, launches it, reports on it, applies your feedback | any coding agent that can read files and run commands |
+| The agents inside the search | write, analyze and review designs, called by the controller | Anthropic models, through the API or the Claude Code command line |
+
+The instructions for the coding agent are one file, [`AGENTS.md`](https://github.com/cameo-db/evoloop/blob/main/AGENTS.md),
+at the top of the repository. It tells the agent to put every setup question to you, to prove the
+setup with a dry run, and to start nothing before you approve the plan.
+
+| Coding agent | How it finds the instructions |
+|---|---|
+| Claude Code | reads `CLAUDE.md`, which points to `AGENTS.md` |
+| Codex | reads `AGENTS.md` |
+| Gemini | reads `GEMINI.md`, which points to `AGENTS.md` |
+| any other | start by telling it: "Read AGENTS.md and follow it." |
+
+The commands in these pages are the same whichever agent runs them. With a coding agent other than
+Claude Code, choose the API for the agents inside the search (`agents.backend: anthropic_api`) and set
+`ANTHROPIC_API_KEY`, unless the Claude Code command line is also installed and logged in on that
+machine. [Models and prices](models.md#backends) lists the backends.
 
 ## Your decisions
 
