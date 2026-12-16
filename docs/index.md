@@ -32,76 +32,100 @@ loss or the training recipe, and the evaluator trains the model and reports its 
 evoloop then runs an evolutionary search over the marked parts.
 
 <figure class="evo-figure">
-<svg class="evo-fig" viewBox="0 0 1000 600" role="img" aria-label="Overview of evoloop. The researcher supplies a brief and baseline code. The writer agent proposes new code. Your training script trains each proposal as a parallel job. The validation metric scores it. The analyst and strategist agents analyze the results and return lessons to the writer. In the centre are the lineages, from which code chooses the parents. Skills and CAMEO are optional inputs. The outputs are a leaderboard and a study file for CAMEO. The researcher can steer during the run.">
+<svg class="evo-fig" viewBox="0 0 1040 592" role="img" aria-label="How a search runs. The controller, which is code, is at the centre. It sends the writer, an LLM call, a request with the kind of move, the parents' code, recent results and lessons, and the writer returns proposed code. The controller checks the edit and sends the design to the evaluator, your script, which runs as parallel jobs and returns a score or an error. The controller records every design and result in the run records and reads them for the next proposal. The researcher supplies the brief, can steer during the run, and reads the leaderboard. An optional analyst and strategist, also LLM calls, read the results every few designs and return lessons and schedule changes. A skill optionally supplies settings and guidance, and CAMEO optionally supplies earlier designs and receives the study file.">
   <defs>
-    <marker id="evo-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8c95a1"/></marker>
     <marker id="evo-k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4a5059"/></marker>
+    <marker id="evo-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8c95a1"/></marker>
   </defs>
-  <g fill="none" stroke="#8c95a1" stroke-width="3">
-    <path d="M638 100 Q800 108 842 222" marker-end="url(#evo-a)"/>
-    <path d="M842 338 Q800 470 640 486" marker-end="url(#evo-a)"/>
-    <path d="M362 486 Q200 470 160 338" marker-end="url(#evo-a)"/>
-    <path d="M160 222 Q200 108 360 100" marker-end="url(#evo-a)"/>
+  <g fill="none" stroke="#4a5059" stroke-width="2.5">
+    <path d="M388 140 H254" marker-end="url(#evo-k)"/>
+    <path d="M252 186 H386" marker-end="url(#evo-k)"/>
+    <path d="M652 140 H786" marker-end="url(#evo-k)"/>
+    <path d="M788 186 H654" marker-end="url(#evo-k)"/>
+    <path d="M495 318 V224" marker-end="url(#evo-k)"/>
+    <path d="M545 222 V316" marker-end="url(#evo-k)"/>
+    <path d="M252 354 H386" marker-end="url(#evo-k)"/>
+    <path d="M388 400 H254" marker-end="url(#evo-k)"/>
   </g>
-  <g fill="none" stroke="#4a5059" stroke-width="3">
-    <path d="M238 56 H360" marker-end="url(#evo-k)"/>
-    <path d="M762 56 H640" marker-end="url(#evo-k)"/>
-    <path d="M638 522 H760" marker-end="url(#evo-k)"/>
-    <path d="M82 112 V222" marker-end="url(#evo-k)" stroke-dasharray="7 6"/>
+  <g fill="none" stroke="#8c95a1" stroke-width="2.5" stroke-dasharray="7 6">
+    <path d="M652 354 H786" marker-end="url(#evo-a)"/>
+    <path d="M788 400 H654" marker-end="url(#evo-a)"/>
+    <path d="M520 60 V96" marker-end="url(#evo-a)"/>
+    <path d="M520 436 V474" marker-start="url(#evo-a)" marker-end="url(#evo-a)"/>
   </g>
   <g stroke-width="2.5">
-    <rect x="30" y="20" width="200" height="84" rx="14" fill="#f1f3f5" stroke="#9aa3ad"/>
-    <rect x="770" y="20" width="200" height="84" rx="14" fill="#f1f3f5" stroke="#9aa3ad" stroke-dasharray="7 6"/>
-    <rect x="770" y="496" width="200" height="84" rx="14" fill="#f1f3f5" stroke="#9aa3ad"/>
-    <rect x="370" y="30" width="260" height="96" rx="14" fill="#e6eefb" stroke="#2a5db0"/>
-    <rect x="30" y="232" width="260" height="96" rx="14" fill="#e6eefb" stroke="#2a5db0" stroke-dasharray="7 6"/>
-    <rect x="710" y="232" width="260" height="96" rx="14" fill="#e7f2ea" stroke="#3a7d4b"/>
-    <rect x="370" y="434" width="260" height="96" rx="14" fill="#e7f2ea" stroke="#3a7d4b"/>
+    <rect x="20" y="100" width="230" height="120" rx="14" fill="#e6eefb" stroke="#2a5db0"/>
+    <rect x="390" y="100" width="260" height="120" rx="14" fill="#e7f2ea" stroke="#3a7d4b"/>
+    <rect x="802" y="88" width="230" height="120" rx="14" fill="#f1f3f5" stroke="#c3c9d0"/>
+    <rect x="796" y="94" width="230" height="120" rx="14" fill="#f1f3f5" stroke="#b0b7bf"/>
+    <rect x="790" y="100" width="230" height="120" rx="14" fill="#f1f3f5" stroke="#9aa3ad"/>
+    <rect x="20" y="320" width="230" height="110" rx="14" fill="#f1f3f5" stroke="#9aa3ad"/>
+    <rect x="390" y="320" width="260" height="110" rx="14" fill="#e7f2ea" stroke="#3a7d4b"/>
+    <rect x="790" y="320" width="230" height="110" rx="14" fill="#e6eefb" stroke="#2a5db0" stroke-dasharray="7 6"/>
+    <rect x="370" y="18" width="300" height="40" rx="12" fill="#ffffff" stroke="#9aa3ad" stroke-dasharray="7 6"/>
+    <rect x="370" y="480" width="300" height="40" rx="12" fill="#ffffff" stroke="#9aa3ad" stroke-dasharray="7 6"/>
   </g>
-  <g text-anchor="middle" font-weight="700" font-size="24">
-    <text x="500" y="72" fill="#2a5db0">Propose</text>
-    <text x="160" y="274" fill="#2a5db0">Analyze</text>
-    <text x="840" y="274" fill="#3a7d4b">Train</text>
-    <text x="500" y="476" fill="#3a7d4b">Score</text>
-    <text x="500" y="276" fill="currentColor" font-size="22">Lineages</text>
-    <text x="130" y="56" fill="#1c1f23" font-size="19">Researcher</text>
-    <text x="870" y="56" fill="#1c1f23" font-size="19">Skills · CAMEO</text>
-    <text x="870" y="532" fill="#1c1f23" font-size="19">Leaderboard</text>
+  <g text-anchor="middle" font-weight="700" font-size="22">
+    <text x="135" y="142" fill="#2a5db0">Writer</text>
+    <text x="520" y="134" fill="#3a7d4b">Controller</text>
+    <text x="905" y="142" fill="#1c1f23">Evaluator</text>
+    <text x="135" y="358" fill="#1c1f23">Researcher</text>
+    <text x="520" y="358" fill="#3a7d4b">Run records</text>
+    <text x="905" y="358" fill="#2a5db0" font-size="20">Analyst · Strategist</text>
   </g>
-  <g text-anchor="middle" font-size="16" fill="#1c1f23">
-    <text x="500" y="103">writer</text>
-    <text x="160" y="305">analyst · strategist</text>
-    <text x="840" y="305">your training script, in parallel</text>
-    <text x="500" y="507">validation metric</text>
-    <text x="130" y="84">brief · baseline code</text>
-    <text x="870" y="84">guidance · prior designs</text>
-    <text x="870" y="560">study file for CAMEO</text>
+  <g text-anchor="middle" font-size="15" fill="#1c1f23">
+    <text x="135" y="170">writes or revises the code,</text>
+    <text x="135" y="190">an LLM call with no tools</text>
+    <text x="520" y="160">picks the move and the parents</text>
+    <text x="520" y="180">checks every edit</text>
+    <text x="520" y="200">holds the budget and limits</text>
+    <text x="905" y="170">your script, run as jobs:</text>
+    <text x="905" y="190">fits and scores each design</text>
+    <text x="135" y="386">sets the task, the score</text>
+    <text x="135" y="406">and what may change</text>
+    <text x="520" y="386">designs, scores, lineages,</text>
+    <text x="520" y="406">every call and every change</text>
+    <text x="905" y="386">optional LLM calls,</text>
+    <text x="905" y="406">every few designs</text>
+    <text x="520" y="43"><tspan font-weight="700">Skill</tspan> · settings and guidance for a goal</text>
+    <text x="520" y="505"><tspan font-weight="700">CAMEO</tspan> · earlier designs in, study file out</text>
   </g>
-  <text x="500" y="304" text-anchor="middle" font-size="16" fill="currentColor" opacity="0.75">parents chosen by code</text>
-  <g font-size="15" font-style="italic" fill="currentColor" opacity="0.75" text-anchor="middle">
-    <text x="756" y="180">new code</text>
-    <text x="722" y="414">trained models</text>
-    <text x="262" y="414">results</text>
-    <text x="238" y="172">lessons</text>
-    <text x="122" y="172">steering</text>
+  <g font-size="14" font-style="italic" fill="currentColor" text-anchor="middle">
+    <text x="320" y="113">move, parents' code,</text>
+    <text x="320" y="130">results, lessons</text>
+    <text x="320" y="207">proposed code</text>
+    <text x="720" y="130">checked design</text>
+    <text x="720" y="207">score or error</text>
+    <text x="485" y="266" text-anchor="end">reads for the</text>
+    <text x="485" y="284" text-anchor="end">next proposal</text>
+    <text x="555" y="266" text-anchor="start">records design</text>
+    <text x="555" y="284" text-anchor="start">and result</text>
+    <text x="320" y="344">brief, steering</text>
+    <text x="320" y="421">leaderboard</text>
+    <text x="720" y="344">results</text>
+    <text x="720" y="421">lessons, schedule</text>
   </g>
   <g font-size="14" fill="currentColor">
-    <rect x="30" y="566" width="28" height="18" rx="5" fill="#e6eefb" stroke="#2a5db0" stroke-width="2"/>
-    <text x="66" y="580">LLM agents</text>
-    <rect x="166" y="566" width="28" height="18" rx="5" fill="#e7f2ea" stroke="#3a7d4b" stroke-width="2"/>
-    <text x="202" y="580">code</text>
-    <rect x="262" y="566" width="28" height="18" rx="5" fill="none" stroke="#9aa3ad" stroke-width="2" stroke-dasharray="5 4"/>
-    <text x="298" y="580">optional</text>
+    <rect x="20" y="554" width="28" height="18" rx="5" fill="#e6eefb" stroke="#2a5db0" stroke-width="2"/>
+    <text x="56" y="568">LLM calls</text>
+    <rect x="146" y="554" width="28" height="18" rx="5" fill="#e7f2ea" stroke="#3a7d4b" stroke-width="2"/>
+    <text x="182" y="568">evoloop code and files</text>
+    <rect x="356" y="554" width="28" height="18" rx="5" fill="#f1f3f5" stroke="#9aa3ad" stroke-width="2"/>
+    <text x="392" y="568">you and your script</text>
+    <rect x="546" y="554" width="28" height="18" rx="5" fill="none" stroke="#9aa3ad" stroke-width="2" stroke-dasharray="5 4"/>
+    <text x="582" y="568">optional</text>
   </g>
 </svg>
+
 </figure>
 
-A search repeats four steps until its budget of training runs is spent. The *writer* agent proposes a
-design: an edit to a parent, a crossover of two parents, or something new. The evaluator trains it as
-a job on your GPUs, alongside others. The design is scored on your validation metric and ranked. Every
-few designs the *analyst* agent summarizes what has and has not worked, and the writer reads those
-lessons before its next proposal. A *strategist* agent can shift effort between new designs and
-refinement.
+A search repeats the same steps until its budget of evaluations is spent. The *controller*, which is
+code, picks the kind of change and the parents. The *writer*, an LLM call, returns the code: an edit to
+a parent, a crossover of two parents, or something new. The controller checks the edit, and your
+evaluator fits and scores the design as a job, alongside others. Every result goes into the run
+records, and the next proposal is made from them. Every few designs an *analyst* agent summarizes what
+has and has not worked, and the writer reads those lessons. A *strategist* agent can shift effort
+between new designs and refinement.
 
 The agents propose and advise. Everything else is deterministic code: choosing which designs become
 parents, rejecting any proposal that edits code you did not mark, stopping weak training runs early,
