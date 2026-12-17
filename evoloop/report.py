@@ -89,7 +89,9 @@ def snapshot(controller: Any, view: View, reason: Optional[str] = None) -> Dict[
         status = run["performance"].get("status")
         counts[status] = counts.get(status, 0) + 1
     return {
-        "run": controller.name, "updated": time.strftime("%Y-%m-%d %H:%M:%S"), "ended": reason,
+        "run": controller.name, "updated": time.strftime("%Y-%m-%d %H:%M:%S"), "updated_t": time.time(), "ended": reason,
+        "controller": {"turn_seconds": controller.state.get("turn_seconds"), "poll_seconds": controller.poll_seconds,
+                       "slow_turns": controller.state.get("slow_turns") or []},
         "budget": {"evaluations": settings["budget"]["evaluations"], "spent": round(controller.spent(view), 2),
                    "fraction": round(schedule.fraction_used(view, settings), 3)},
         "best": {"candidate": best["id"], "score": view.display(best["value"]), "family": best["family"]} if best else None,

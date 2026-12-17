@@ -26,7 +26,7 @@ Beside them:
 | Path | Holds |
 |---|---|
 | `run.json` | the brief the run started with, the hash of its frozen code, its state |
-| `status.json` | budget used, the best so far, the mix now, agent spend; rewritten every turn |
+| `status.json` | budget used, the best so far, the mix now, agent spend, how long the controller's turns take; rewritten every turn |
 | `report.md` | the report, written when the run stops or ends |
 | `candidates/<id>/blocks.json` | the blocks of each design |
 | `replies/<call>.json` | each agent's whole reply |
