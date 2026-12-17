@@ -45,6 +45,9 @@ On `main`, not yet in a tagged version.
 
 - The figure of the loop on the home page, in the README and on [How it works](how-it-works.md) is
   redrawn with the controller at the centre. No behaviour changed.
+- A controller turn that takes over a minute is reported, with the step the time went on, in the
+  controller's log, in `status.json` and by `evoloop status`. `evoloop status` also says when the
+  status has not been rewritten for ten minutes. [A search that looks stuck](steering.md#a-search-that-looks-stuck)
 
 ### 0.2.1
 

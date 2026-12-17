@@ -573,6 +573,9 @@ def offline(args: Any) -> Any:
     return Controller(args.dir, args.name)
 
 
+STALE_STATUS = 600.0   # seconds without a new status.json before `evoloop status` says the controller is not turning
+
+
 def cmd_status(args: Any) -> int:
     snap = read_json(os.path.join(run_dir(args), "status.json"))
     if snap is None:
@@ -582,6 +585,16 @@ def cmd_status(args: Any) -> int:
         return 0
     budget, agents, runs = snap["budget"], snap["agents"], snap["runs"]
     out("Run %s: %s  (as of %s)" % (snap["run"], snap.get("ended") or "going", snap["updated"]))
+    age = time.time() - float(snap["updated_t"]) if snap.get("updated_t") and not snap.get("ended") else 0.0
+    if age > STALE_STATUS:
+        out("  NO UPDATE for %d minutes. The controller rewrites this at every turn, so it has stopped or is stuck inside one "
+            "turn: check that its process or job is alive, and read its log." % (age // 60))
+    slow = [s for s in (snap.get("controller") or {}).get("slow_turns") or [] if time.time() - float(s["t"]) < 3600]
+    if slow:
+        out("  SLOW: %d controller turn%s in the last hour took over a minute (the longest %d s, mostly in '%s'). No job is "
+            "started and no result collected during a turn." % (
+                len(slow), "" if len(slow) == 1 else "s", max(s["seconds"] for s in slow),
+                max(slow, key=lambda s: s["seconds"])["slowest"]))
     out("  Models: %s of %s spent (%d%%). Training now: %d. Waiting for a slot: %d. Being written: %d." % (
         budget["spent"], budget["evaluations"], round(100 * budget["fraction"]), runs.get("running", 0),
         runs.get("queued", 0) + runs.get("designed", 0), snap["designing"]))

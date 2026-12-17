@@ -15,6 +15,7 @@ import os
 import random
 import shutil
 import signal
+import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -35,6 +36,7 @@ def _spread(values: List[float]) -> Optional[float]:
 
 
 STALL = 8   # designs refused in a row, with nothing running, before the run stops as stalled
+SLOW_TURN = 60.0   # seconds one turn may take before it is reported: nothing is started or collected during a turn
 
 
 IDEA_CODE = 12000      # characters of an idea's code that are kept and shown
@@ -1262,17 +1264,40 @@ class Controller:
             return "stalled: the last %d designs all failed or failed the quick check" % self.unscored_streak(view)
         return None
 
+    def note_turn(self, seconds: float, took: Dict[str, float]) -> None:
+        """How long the turn took goes into the status. A turn is one thread: while it lasts no job is started and no
+        result collected, and from outside the run looks healthy. So a long one is said, with the step it went on."""
+        self.state["turn_seconds"] = round(seconds, 1)
+        if seconds < SLOW_TURN:
+            return
+        slowest = max(took, key=lambda step: took[step])
+        self.state["slow_turns"] = (self.state.get("slow_turns") or [])[-4:] + [{
+            "t": time.time(), "seconds": round(seconds, 1), "slowest": slowest,
+            "steps": {step: round(spent, 1) for step, spent in took.items() if spent >= 1.0}}]
+        sys.stderr.write("evoloop: one controller turn took %d s, %d s of it in '%s'. Nothing is started or collected "
+                         "during a turn.\n" % (seconds, took[slowest], slowest))
+        sys.stderr.flush()
+
     def turn(self) -> Optional[str]:
-        self.read_inbox()
-        self.refresh()
+        began, took = time.time(), {}     # seconds by step, for note_turn
+
+        def timed(step: str, work: Any, *args: Any) -> Any:
+            at = time.time()
+            try:
+                return work(*args)
+            finally:
+                took[step] = took.get(step, 0.0) + time.time() - at
+        timed("requests", self.read_inbox)
+        timed("requests", self.refresh)
         approaches.sync(self.store, self.settings)
         self.note_skill()
-        view = self.view()
-        self.follow(view)
-        view = self.collect(self.view())
-        self.housekeeping(view)
-        self.start(view)
-        view = self.view()
+        view = timed("reading the records", self.view)
+        timed("checking jobs", self.follow, view)
+        view = timed("collecting results", self.collect, timed("reading the records", self.view))
+        timed("agents due", self.housekeeping, view)
+        timed("starting designs", self.start, view)
+        view = timed("reading the records", self.view)
+        self.note_turn(time.time() - began, took)
         write_json(os.path.join(self.run_dir, "controller.json"), self.state)
         report.status(self, view)
         return self.finished(view)

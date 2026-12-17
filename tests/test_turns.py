@@ -1,0 +1,71 @@
+"""A controller turn that takes long, or a controller that has stopped turning, is said: in the status file, by
+`evoloop status`, and in the controller's log. From outside, a controller spinning inside one step looks like a healthy run."""
+import json
+import os
+import time
+
+from evoloop import controller as controller_module
+from evoloop.cli import main
+from evoloop.controller import Controller
+
+from helpers import search
+
+
+def status_file(folder, name):
+    return os.path.join(folder, "runs", name, "status.json")
+
+
+def test_a_long_turn_is_recorded_with_the_step_it_went_on(tmp_path, capsys):
+    folder = search(tmp_path, budget__evaluations=3)
+    controller = Controller(folder, "t", poll=0.2)
+    controller.note_turn(2.0, {"starting designs": 1.5, "requests": 0.1})
+    assert controller.state["turn_seconds"] == 2.0 and not controller.state.get("slow_turns")     # an ordinary turn
+    assert capsys.readouterr().err == ""
+    controller.note_turn(312.4, {"starting designs": 300.2, "checking jobs": 9.0, "requests": 0.1})
+    slow = controller.state["slow_turns"]
+    assert len(slow) == 1 and slow[0]["slowest"] == "starting designs" and slow[0]["seconds"] == 312.4
+    assert slow[0]["steps"] == {"starting designs": 300.2, "checking jobs": 9.0}                   # steps under a second are left out
+    assert "one controller turn took 312 s, 300 s of it in 'starting designs'" in capsys.readouterr().err
+    for _ in range(8):                                                                             # the last five are kept
+        controller.note_turn(70.0, {"collecting results": 70.0})
+    assert len(controller.state["slow_turns"]) == 5
+    controller.pool.shutdown(wait=False)
+
+
+def test_every_turn_of_a_real_run_is_timed_and_reaches_the_status(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(controller_module, "SLOW_TURN", 0.0)          # every turn counts as slow, to see the whole path
+    folder = search(tmp_path, budget__evaluations=3)
+    controller = Controller(folder, "t", poll=0.2)
+    reason = controller.run(max_seconds=120)
+    assert "budget" in reason
+    with open(status_file(folder, "t"), encoding="utf-8") as handle:
+        snap = json.load(handle)
+    turning = snap["controller"]
+    assert turning["turn_seconds"] is not None and turning["poll_seconds"] == 0.2 and turning["slow_turns"]
+    steps = {"requests", "reading the records", "checking jobs", "collecting results", "agents due", "starting designs"}
+    assert all(s["slowest"] in steps and set(s["steps"]) <= steps for s in turning["slow_turns"])
+    assert abs(snap["updated_t"] - time.time()) < 60
+
+
+def test_status_says_when_the_controller_is_slow_or_has_stopped_turning(tmp_path, capsys):
+    folder = search(tmp_path, budget__evaluations=3)
+    controller = Controller(folder, "t", poll=0.2)
+    controller.run(max_seconds=120)
+    capsys.readouterr()
+    assert main(["status", folder, "--name", "t"]) == 0
+    shown = capsys.readouterr().out
+    assert "NO UPDATE" not in shown and "SLOW" not in shown           # a run that ended is not called stuck
+
+    with open(status_file(folder, "t"), encoding="utf-8") as handle:
+        snap = json.load(handle)
+    snap["ended"] = None                                               # as left by a controller that was killed, or is spinning
+    snap["updated_t"] = time.time() - 47 * 60
+    snap["controller"]["slow_turns"] = [
+        {"t": time.time() - 50 * 60, "seconds": 2700.0, "slowest": "starting designs", "steps": {"starting designs": 2699.0}},
+        {"t": time.time() - 3 * 3600, "seconds": 90.0, "slowest": "collecting results", "steps": {}}]   # too old to mention
+    with open(status_file(folder, "t"), "w", encoding="utf-8") as handle:
+        json.dump(snap, handle)
+    assert main(["status", folder, "--name", "t"]) == 0
+    shown = capsys.readouterr().out
+    assert "NO UPDATE for 47 minutes" in shown and "stopped or is stuck inside one turn" in shown
+    assert "SLOW: 1 controller turn in the last hour took over a minute (the longest 2700 s, mostly in 'starting designs')" in shown

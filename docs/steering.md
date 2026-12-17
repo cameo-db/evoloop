@@ -43,6 +43,20 @@ On the leaderboard, `state` says how a score was reached: `full` for a complete 
 training length. `report.columns` adds columns (`valid.<metric>`, `test.<metric>`, `speed`,
 `best_epoch`, `epochs_run`).
 
+### A search that looks stuck
+
+The controller works in turns, one after another in a single thread. While a turn lasts, no job is
+started and no result is collected, and nothing outside shows it: the process is alive and the job is
+running. `evoloop status` says so in two cases.
+
+| Line in `evoloop status` | Meaning | Look at |
+|---|---|---|
+| `NO UPDATE for 47 minutes` | `status.json` is rewritten at every turn and has not been for ten minutes or more. The controller has stopped, or is inside one very long turn. | whether its process or Slurm job is alive, and its log |
+| `SLOW: 3 controller turns in the last hour took over a minute` | turns are finishing, but slowly; the line names the step most of the time went on | the step named: `starting designs` is choosing parents and checking proposals, `collecting results` is reading what the jobs wrote, `reading the records` is the run folder itself |
+
+Each turn longer than a minute also writes one line to the controller's log, with the seconds and the
+step. `status.json` carries the same under `controller`.
+
 ## Changing settings
 
 ```
