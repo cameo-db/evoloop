@@ -4,7 +4,7 @@
 
 Take a set of models that fit equally well ([ensemble-membership](ensemble-membership.md)) and narrow it with
 measurements its members disagree about. The test is planned and frozen before any held-back value is read,
-run once, and then read the way the authors of the source study would read it. The recipe ends with the
+run once, and then read the way the authors of the source study would read it. The protocol ends with the
 measurement that would separate what is left.
 
 It also serves a search with `model-rule-formula`, where the test is transfer to systems the search never saw.
@@ -237,7 +237,7 @@ Each one reads held-back data again, so each is the person's decision.
   types. Normalising every input track to the fit cell type's distribution improved transfer more than any
   change of formula did. Baseline networks were compared only where the comparison was fair: on cell types
   unseen by everyone, with the fit cell type noted as unseen for the baselines and seen for the formulas.
-- **Hypothetical: channel kinetics.** The frozen primary test is a protocol built to stress one transition; the
+- **Hypothetical: channel kinetics.** The frozen primary test is a voltage protocol built to stress one transition; the
   final test is recordings at another temperature, predicted by scaling rates with one stated rule and nothing
   refitted. The source fitted temperature per cell, so the reading includes a cross-fit of the scaling
   parameter.

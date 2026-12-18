@@ -5,13 +5,13 @@
 An evoloop search trains many designs. When one design's full training is expensive, the search can train every
 design more cheaply (on a fixed fraction of the training data, on a shorter schedule, or with weak designs
 stopped early) and only the best designs, chosen after the search has ended, are trained again in full. The
-search ranks; the full retraining measures. This recipe covers the training-cost cap, the choice of proxy,
+search ranks; the full retraining measures. This protocol covers the training-cost cap, the choice of proxy,
 drawing the fraction, running the search, choosing which designs to retrain, retraining each with its own code
 and recipe, and checking afterwards that the proxy ranked designs the way full training does.
 
 It works with any search: a score search (`model-performance`), a search for ensemble members
 (`model-ensemble-members`), a student search (`model-distillation`, `distillation-frontier`), a size family
-(`model-size-frontier`). The [ensemble-distill](ensemble-distill.md) recipe uses it twice, once for teachers and
+(`model-size-frontier`). The [ensemble-distill](ensemble-distill.md) protocol uses it twice, once for teachers and
 once for students; prefix its decisions by the instance (`teachers.D2`, `students.D2`).
 
 ## When to use it, and when not

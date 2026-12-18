@@ -121,7 +121,7 @@ and the narrowing test must not be decided by it.
   design's prediction for samples without the component is arbitrary. A term whose effect unfolds over a fitted
   time course is identified by it, and its prediction for the missing-component case is determined.
 - **Record:** per member, the unidentified parameters and the predictions that depend on them. The narrowing
-  recipe reads this ([narrowing-test](narrowing-test.md), N3).
+  protocol reads this ([narrowing-test](narrowing-test.md), N3).
 
 ### E6. How is the set ordered?
 

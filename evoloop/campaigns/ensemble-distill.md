@@ -3,14 +3,14 @@
 ## Purpose
 
 An ensemble of good models is usually more accurate than any one of them, and as many times slower as it has
-members. This recipe builds the ensemble from models the person already has (usually the full retrains of a
+members. This protocol builds the ensemble from models the person already has (usually the full retrains of a
 [downsample-model-search](downsample-model-search.md)), stores its combined outputs once, and distils it into
 single students: one student under a limit, or students across a range of speeds. The students are searched with
 evoloop, the best are retrained in full, and they can be fine-tuned afterwards.
 
 The two search skills it uses are `model-distillation` (one student at a target speed or size) and
 `distillation-frontier` (one search per speed band, giving a curve of accuracy against speed). Read both
-(`evoloop skills NAME`) before starting; this recipe covers what happens around them.
+(`evoloop skills NAME`) before starting; this protocol covers what happens around them.
 
 ## When to use it, and when not
 
@@ -44,7 +44,7 @@ flowchart TD
 ```
 
 Stages 4 and 7 are optional. The searches of stage 3 are usually run on a cheaper proxy, by the
-[downsample-model-search](downsample-model-search.md) recipe (instance `students`), reusing the teachers' subset.
+[downsample-model-search](downsample-model-search.md) protocol (instance `students`), reusing the teachers' subset.
 
 ## What to measure before asking
 

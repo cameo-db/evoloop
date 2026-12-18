@@ -88,7 +88,7 @@ nav:
           - Write a skill: custom-skills.md
           - Edit or merge a skill: skills.md
           - Skill file format: skill-format.md
-  - Campaigns:
+  - Protocols:
       - campaigns/index.md
       - From a dataset to a final model: campaigns/full-pipeline.md
       - Search on a proxy, retrain in full: campaigns/downsample-model-search.md

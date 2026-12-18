@@ -5,7 +5,7 @@
 A mechanistic model predicts a state of the system. The data are what an assay made of that state. The score
 compares the two, and the choice of where to compare them (summary statistics, noise-scaled summaries, raw
 observations through a model of the assay, derived features) decides which designs look alike and which
-mechanisms look necessary. This recipe makes that choice explicit, sets the noise floor in the score's own units,
+mechanisms look necessary. This protocol makes that choice explicit, sets the noise floor in the score's own units,
 and keeps the fit affordable.
 
 Conclusions can change with the level. A term that looks essential on summary statistics can fit to zero on raw

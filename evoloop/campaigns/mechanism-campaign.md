@@ -3,7 +3,7 @@
 ## Purpose
 
 The usual way to build a mechanistic model (a biophysical, kinetic or rule-based model whose parameters stand for
-things) is to write one, fit it, and show that its predictions hold. This recipe does something else. A search
+things) is to write one, fit it, and show that its predictions hold. This protocol does something else. A search
 writes many mechanistically different models that all fit the same data as well as the reference one. That set is
 the model uncertainty the data leave open. The set is then narrowed by measurements on which its members
 disagree, under a plan fixed before those measurements are read. The campaign delivers:
@@ -15,13 +15,13 @@ disagree, under a plan fixed before those measurements are read. The campaign de
 The search is not a race for the best score. A campaign that ends with one winner and no account of the
 alternatives has answered a different question; for that, use the `model-mechanistic` skill alone.
 
-"The source" in these recipes is whoever proposed the reference model: a published study and its authors, or the
+"The source" in these protocols is whoever proposed the reference model: a published study and its authors, or the
 person's own group. When the reference is the person's own model, they are the source, and the steps that say
 "read the paper" mean "write down what your group has claimed and how it fitted".
 
-The recipe calls four others, each usable by itself:
+The protocol calls four others, each usable by itself:
 
-| Stage | Recipe | Decides |
+| Stage | Protocol | Decides |
 |---|---|---|
 | what the score is computed on | [observation-model](observation-model.md) | the level of the data, the measurement model, the noise floor, the on-par margin |
 | is there anything to find | [headroom-check](headroom-check.md) | go, reshape or park, before any search |
@@ -35,7 +35,7 @@ The recipe calls four others, each usable by itself:
 | a reference mechanistic model exists and the person suspects other mechanisms fit as well | only the fit matters and nobody will read the parameters: use `model-performance` |
 | the data hold conditions or units that can be kept back (doses, time points, perturbations, variants, subjects, sites) | every measurement is needed for fitting and no new measurement can be made or proposed: the set can be built but not narrowed (say so, and stop after M10) |
 | "fits as well" can be defined: there are replicates, or an error model the field accepts | there is no estimate of measurement error of any kind: do the headroom check first; it will probably say park |
-| one fit of the reference model takes seconds to a few hours | one fit takes days: the search cannot afford enough designs (the observation-model recipe lists ways to cut the cost) |
+| one fit of the reference model takes seconds to a few hours | one fit takes days: the search cannot afford enough designs (the observation-model protocol lists ways to cut the cost) |
 
 ## Stages
 
@@ -77,16 +77,16 @@ ceiling of M5 are never dropped.
 
 ## Questions
 
-Ask one at a time, as [the recipes' common rules](README.md) say, and record each in `campaign.yaml` with the
+Ask one at a time, as [the protocols' common rules](README.md) say, and record each in `campaign.yaml` with the
 prefix of the stage instance (`mechanism.M2`).
 
 ### M1. What is the campaign for?
 
 | Option | Means |
 |---|---|
-| the set of mechanisms the data allow, and a test that narrows it | this recipe in full |
+| the set of mechanisms the data allow, and a test that narrows it | this protocol in full |
 | the set only | stop after M10; the report gives the set, its classes and the measurements that would separate them |
-| one better readable model | not this recipe: one search with `model-mechanistic` |
+| one better readable model | not this protocol: one search with `model-mechanistic` |
 | a formula over measured inputs that carries to other systems | one search with `model-rule-formula`; use [headroom-check](headroom-check.md) before it and [narrowing-test](narrowing-test.md) (transfer as the test) after it |
 
 - **Recommend** the first when conditions or units can be kept back, the second when they cannot.
@@ -206,11 +206,11 @@ These belong to later stages but must be built into the evaluator before it is f
   the person wants them stored per design, they go under `diagnostics.hidden`, are never listed in
   `evaluation.test_metrics` (so no leaderboard or report shows them), and nobody opens the result files before
   the freeze.
-- **Record:** the protocol, the multi-start check, and each choice.
+- **Record:** the fit protocol, the multi-start check, and each choice.
 
 ### M8. How much to spend?
 
-- **Measure first:** the fit time of the reference model under the protocol of M7 and the score of M4. Open
+- **Measure first:** the fit time of the reference model under the fit protocol of M7 and the score of M4. Open
   designs are usually slower than the reference (more parameters, more states).
 - **The time limit per design:** offer two or three multiples of the reference's measured fit time, and say what
   each excludes. Recommend the smallest that still lets the kinds of mechanism in scope (M6) finish; a history-

@@ -20,6 +20,9 @@ spend.
 **Budget.** The number of evaluations a search may spend, and separately the dollars its agents may
 cost.
 
+**Campaign.** The searches, and the work between and after them, that address one modeling question: for
+instance a search for teachers, their retraining on all the data, an ensemble, and a search for students.
+
 **Conductor.** The strategist, when you have chosen to talk to it with `evoloop chat`.
 
 **Controller.** The Python process that runs a search. Not an agent.
@@ -69,6 +72,10 @@ new one. [When two scores can be compared](comparable.md).
 
 **Plan.** What `evoloop plan` prints: what a search will do, the warnings, the cost estimate, and every
 setting with where its value came from.
+
+**Protocol.** A written procedure for a campaign: its stages, the work between them, the checks, and the
+questions each stage puts to you. A skill guides the agents inside one search; a protocol guides the work
+that takes several. [Campaign protocols](campaigns/index.md)
 
 **Provisional.** The score of a design that was stopped part way.
 

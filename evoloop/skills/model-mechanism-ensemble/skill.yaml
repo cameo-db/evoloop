@@ -85,14 +85,14 @@ stages:
   late: "For each family on par, find its simplest member and confirm its distinctive term is away from null; keep looking for families that predict something different."
 needs:
   adapter:
-    - "the reference model is the unedited base code, so it is evaluated as the baseline; set the bar from it: on par means held-out loss no worse than the reference's plus a margin the person chose (campaign recipe observation-model, O3); report `gain_over_reference` and `on_par`"
+    - "the reference model is the unedited base code, so it is evaluated as the baseline; set the bar from it: on par means held-out loss no worse than the reference's plus a margin the person chose (campaign protocol observation-model, O3); report `gain_over_reference` and `on_par`"
     - "report `signature` in result.json: the design's predictions on a fixed panel of conditions, relative to the reference's, scaled by the measurement noise; include conditions that were never measured. Classes of equivalent designs are made from it"
     - "report every fitted parameter with a flag when it is at a bound, and `parameters` as the number of free parameters"
     - "where the units are true replicates, fit each separately and report each one's loss on the other's held-out data: membership of the final set is decided on losses the search did not optimise. Where units are different systems (subjects, cells), keep a membership-check split no agent sees"
     - "do not compute losses on the data held back for the narrowing test during the search; a frozen script computes them afterwards from the stored designs. If they are stored per design, keep them under diagnostics.hidden and out of evaluation.test_metrics"
     - "fix the fit protocol (starts, tolerances, bounds, seed) in the frozen evaluator, with at least two starts, and check that several starts of the reference reach one loss"
     - "make the evaluator resume per replicate or per sample; a fit that restarts from the beginning after each time limit can hold the search open"
-    - "the membership rule, the classes and the test that narrows the set are decided after the search, by the person: see the campaign recipes mechanism-campaign, ensemble-membership and narrowing-test"
+    - "the membership rule, the classes and the test that narrows the set are decided after the search, by the person: see the campaign protocols mechanism-campaign, ensemble-membership and narrowing-test"
   figures: [parameters]
   references: ["the reference model"]
 combines: []
@@ -109,7 +109,7 @@ why: >
 reading: >
   Do not read the top of the leaderboard as the answer. Read the population table: the families on par, the
   simplest design of each, and which parameters sit at bounds. The search's own behaviour groups are a first
-  sketch; build the set and its classes afterwards from the stored designs (campaign recipe ensemble-membership),
+  sketch; build the set and its classes afterwards from the stored designs (campaign protocol ensemble-membership),
   then narrow it with a frozen test (narrowing-test). The rules that parameters keep a meaning and that null
   values lie inside ranges are instructions to the writers, not checks in code.
 instead:

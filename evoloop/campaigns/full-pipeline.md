@@ -2,11 +2,11 @@
 
 ## Purpose
 
-This recipe takes a person from a dataset and a goal to a final model, a model under a hard limit, or a family
+This protocol takes a person from a dataset and a goal to a final model, a model under a hard limit, or a family
 of models, through several evoloop searches and the work between them. It is a menu: the person keeps the stages
 their goal needs and skips the rest. It owns the questions that span the campaign (the goal, the data, what may
 be shared, the split, the metrics, the noise, the machines, the deployment target, the budget) and the final
-evaluation; each stage's own questions are in its recipe or below.
+evaluation; each stage's own questions are in its protocol or below.
 
 ## When to use it, and when not
 
@@ -15,11 +15,11 @@ distilled fast model, a fine-tuned specialist, a curve of models across speeds, 
 models.
 
 When one search answers the goal (the best model, scored as searched), set up that search as `AGENTS.md`
-describes and skip this recipe.
+describes and skip this protocol.
 
 ## The menu of stages
 
-| Stage | What it does | Skip it when | Recipe or skill |
+| Stage | What it does | Skip it when | Protocol or skill |
 |---|---|---|---|
 | (a) model search, on a cheaper proxy if needed | finds the best designs, within any hard limits | the person already has the models they want to start from | [downsample-model-search](downsample-model-search.md), with `model-performance` or another search skill |
 | (b) retrain the top designs in full | turns the search's ranking into full models | the search trained designs in full | [downsample-model-search](downsample-model-search.md), D5 and D6 |
@@ -252,7 +252,7 @@ and agent dollars), then the split.
 
 ## Stage notes
 
-The stage recipes hold the details; these are the points that join them.
+The stage protocols hold the details; these are the points that join them.
 
 - **(a) and (b).** Follow [downsample-model-search](downsample-model-search.md) (instance `teachers` if an ensemble
   follows). If (c) or (d) follow, choose k with the ensemble in mind: k is at least the largest ensemble the person

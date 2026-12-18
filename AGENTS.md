@@ -154,9 +154,9 @@ Stay with the run; the person should not have to learn the commands.
 
 When the person's goal needs more than one search, or work after a search (retraining the best designs on all
 the data, an ensemble, distilled fast models, a fine-tune, a final benchmark against published models), follow a
-campaign recipe in `evoloop/campaigns/`: `full-pipeline.md` from a dataset to a final model or a family of models,
+campaign protocol in `evoloop/campaigns/`: `full-pipeline.md` from a dataset to a final model or a family of models,
 `downsample-model-search.md` for a search on a cheaper proxy (a fraction of the data, a shorter schedule) followed by full retraining of the best, and
-`ensemble-distill.md` for an ensemble and its students. A recipe is a menu of optional stages. Its questions are
+`ensemble-distill.md` for an ensemble and its students. A protocol is a menu of optional stages. Its questions are
 asked the same way as the brief's, one at a time, each with your recommendation, the rule behind it and its cost;
 none of its choices (a training-cost cap, a fraction, a number of designs, how an ensemble is combined, speed bands, an augmentation) is made
 without the person. Record their decisions in the campaign's `campaign.yaml` (`evoloop/campaigns/README.md`), and

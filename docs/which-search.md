@@ -91,7 +91,7 @@ Where a skill and a run type set the same thing, the skill's value is used.
 When the goal needs more than one search (a search on a fraction of the data and a full-data retraining of
 the best, an ensemble and its distilled students, a fine-tune, a final benchmark; or a set of mechanistic models
 built by one search and narrowed by a test planned in advance), the
-[campaign recipes](campaigns/index.md) describe the stages, the work between them and the questions each
+[campaign protocols](campaigns/index.md) describe the stages, the work between them and the questions each
 stage puts to you.
 
 ## Budget
