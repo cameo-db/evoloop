@@ -145,6 +145,42 @@ def merge_families(store: Store, view: View, labels: List[str], keep: Any, by: A
     return None
 
 
+def analyst_runs_shown(context: Dict[str, Any]) -> List[str]:
+    """The same evidence IDs for citation checks and the call record."""
+    ids = []
+    for key in ("results", "leaderboard", "parent_results"):
+        for item in context.get(key) or []:
+            if isinstance(item, dict):
+                if item.get("run"):
+                    ids.append(item["run"])
+                ids.extend(fit["run"] for fit in item.get("fits") or [] if isinstance(fit, dict) and fit.get("run"))
+    return list(dict.fromkeys(ids))
+
+
+def _parent_results(context: Dict[str, Any], runs: List[Dict[str, Any]], view: View) -> None:
+    """Identify both contributors even when one falls below the leaderboard."""
+    visible = set(analyst_runs_shown(context))
+    for result, run in zip(context["results"], runs):
+        history = run["history"]
+        second = history.get("second_parent")
+        if second:
+            result["second_parent"] = second.get("run") if isinstance(second, dict) else second
+        for key in ("parent", "second_parent"):
+            rid = result.get(key)
+            parent = view.runs.get(rid) if isinstance(rid, str) else None
+            if not parent:
+                continue
+            cid = parent.get("candidate")
+            result[key + "_candidate"] = cid
+            parts = history.get("parts_from")
+            if isinstance(parts, dict) and isinstance(parts.get(cid), str):
+                result.setdefault("parts_from", {})[cid] = parts[cid]
+            if rid not in visible and view.full_value(parent) is not None:
+                context.setdefault("parent_results", []).append(
+                    {"run": rid, "candidate": cid, "score": parent["performance"]["score"]})
+                visible.add(rid)
+
+
 def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: Dict[str, Any], since: int) -> bool:
     """The analyst's turn: lessons from the results since its last call, and questions for the person."""
     seen = [r for r in view.ended() if r["performance"].get("status") != "not_run"]
@@ -161,6 +197,7 @@ def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: D
         "families": family_counts(view),
         "lessons_so_far": [{"id": l["id"], "statement": l["statement"], "status": l["status"]}
                            for l in store.read("knowledge")][-30:]}
+    _parent_results(context, runs, view)
     if settings["variation"].get("approaches") == "evolve":
         from . import approaches
         context["approaches"] = [{k: row[k] for k in ("id", "text", "by", "status", "designs", "finished", "win_rate")}
@@ -171,7 +208,7 @@ def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: D
         return False
     # A candidate ID is not a run ID. A refused proposal, a refit or a
     # recheck makes those sequences diverge. Only cite results actually shown.
-    visible = {item["run"] for key in ("results", "leaderboard") for item in context[key] if item.get("run")}
+    visible = set(analyst_runs_shown(context))
     for lesson in output.get("lessons") or []:
         if isinstance(lesson, dict) and lesson.get("statement"):
             cited = lesson.get("evidence")

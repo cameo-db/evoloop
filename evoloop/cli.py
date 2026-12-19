@@ -838,6 +838,8 @@ def cmd_force(args: Any) -> int:
 
 
 def cmd_import(args: Any) -> int:
+    if not args.designs and args.top < 1:
+        raise SystemExit("--top must be a positive integer")
     if args.study:
         return import_study(args)
     if not args.source:

@@ -192,12 +192,21 @@ class Local:
         return False
 
     def cancel(self, run: Dict[str, Any]) -> None:
-        proc = self.procs.pop(run.get("id"), None)
-        self.held.pop(run.get("id"), None)
-        if proc is not None:
-            if proc.poll() is None:
-                self.end(proc)
-            self.cancelled[run["id"]] = -signal.SIGTERM
+        # Explicit cancellation follows the controller's stop grace period, or
+        # simulates preemption in "check". A trainer may catch SIGTERM to save
+        # state. Do not let a restart share its checkpoint files or device.
+        rid = run.get("id")
+        proc = self.procs.get(rid)
+        if proc is None:
+            return
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)  # private group created in submit
+            except ProcessLookupError:
+                pass
+        self.cancelled[rid] = proc.wait(timeout=5)
+        self.procs.pop(rid, None)
+        self.held.pop(rid, None)
 
     def shutdown(self) -> None:
         for proc in self.procs.values():

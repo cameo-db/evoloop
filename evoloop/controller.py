@@ -251,6 +251,9 @@ class Controller:
         elif kind == "force":
             self.order(request, who, why)
         elif kind == "import":
+            top = request.get("top", 3)
+            if not request.get("candidates") and (type(top) is not int or top < 1):
+                raise ValueError("the number of designs to import must be a positive integer")
             (self.import_study if request.get("study") else self.import_designs)(request, who, why)
         elif kind == "reference":
             row = {k: request.get(k) for k in ("label", "score", "valid", "test", "parameters", "note", "source")}
@@ -707,25 +710,29 @@ class Controller:
         runs = theirs.merged("runs")
         if not runs:
             raise ValueError("%s holds no runs" % source)
-        old = View(runs, theirs.merged("models"), theirs.merged("recipes"), self.settings["objective"]["direction"],
-                   self.settings["evaluation"]["noise"] or 0.0, period=max(int(r.get("period", 0)) for r in runs.values()))
-        wanted = request.get("candidates") or [c["id"] for c in old.scored()[:int(request.get("top") or 3)]]
         there = form.given((read_json(os.path.join(source, "run.json")) or {}).get("brief") or {})
+        # Pick winners by the source objective. Only a new fit can rank them in this search.
+        direction = there.get("objective.direction") or self.settings["objective"]["direction"]
+        old = View(runs, theirs.merged("models"), theirs.merged("recipes"), direction,
+                   there.get("evaluation.noise") or 0.0, period=max(int(r.get("period", 0)) for r in runs.values()))
+        wanted = request.get("candidates") or [c["id"] for c in old.scored()[:int(request.get("top") or 3)]]
         metric, data = there.get("objective.metric"), there.get("data.name")
         done, refused = [], []
         for cand in wanted:
-            blocks = read_json(os.path.join(source, "candidates", str(cand), "blocks.json"))
-            if not isinstance(blocks, dict) or cand not in old.cands:
+            blocks = read_json(os.path.join(source, "candidates", str(cand), "blocks.json")) if cand in old.cands else None
+            if not isinstance(blocks, dict):
                 refused.append("%s: not a design of that run" % cand)
                 continue
             view = self.view()
             score = old.display(old.cands[cand]["value"])
-            origin = "%s of %s" % (cand, os.path.basename(source))
+            origin = "%s/%s" % (os.path.basename(source), cand)
+            previous = (study.score_there(score, metric, data) if score is not None
+                        else "The selected source design has no full score in its latest period.")
             ask = {"mode": "new", "move": "imported", "parents": [], "purpose": "import", "why": "imported: %s" % origin,
                    "allowed": {n: b["kind"] for n, b in self.designer.table.items()},
                    "source": space.full(self.designer.table, {}),
-                   "proposals": [{"name": origin, "family": old.cands[cand]["family"], "hypothesis": "It did well in an earlier run.",
-                                  "change_summary": "imported from %s. %s" % (origin, study.score_there(score, metric, data)),
+                   "proposals": [{"name": origin, "family": old.cands[cand]["family"], "hypothesis": "Test this earlier design here.",
+                                  "change_summary": "Imported from %s. %s" % (origin, previous),
                                   "blocks": blocks}]}
             run, fault = self.designer.commit(ask, view, self.settings)
             if run is None:

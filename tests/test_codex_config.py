@@ -70,3 +70,21 @@ def test_codex_unsupported_roles_and_unpriced_calls(tmp_path):
     with pytest.raises(AgentsUnavailable, match="cap of 4"):
         resumed.call("analyst", {})
     assert backend.call.call_count == 4
+
+
+def test_timeout_retains_model_and_call_charge_without_leaking_output(tmp_path, monkeypatch):
+    import subprocess
+
+    settings, _ = form.resolve(brief())
+    settings["agents"]["call_timeout_seconds"] = 120
+    store = Store(str(tmp_path))
+    service = Agents(settings, str(tmp_path), store)
+    run = Mock(side_effect=subprocess.TimeoutExpired(["codex"], 120, output=b"PRIVATE"))
+    monkeypatch.setattr(subprocess, "run", run)
+    from evoloop.agents import AgentError
+    with pytest.raises(AgentError, match="timed out after 120 seconds") as failed:
+        service.call("analyst", {})
+    record, = store.read("calls")
+    assert record["id"] == failed.value.call_id and record["model"] == "codex-default"
+    assert "PRIVATE" not in str(record) and record["cost_usd"] is None
+    assert service.count == run.call_count == 1

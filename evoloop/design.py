@@ -67,8 +67,8 @@ class Designer:
         self.table = space.table(self.base)
         self.rng = random.Random(seed)
         self._text: Dict[str, str] = {}
-        # An embedding application can check the candidate using its own trusted
-        # parser before it consumes a job. A refusal follows normal not_run accounting.
+        # Check proposed designs and imported seeds before they consume a job.
+        # The baseline and deliberate refits are not proposals.
         self.proposal_check: Optional[Callable[[Dict[str, str], View], Optional[str]]] = None
 
     # --- stored designs --------------------------------------------------------------------------
@@ -215,10 +215,18 @@ class Designer:
         run = view.run_of(candidate)
         evaluation = view.evaluation_of(candidate)
         perf = evaluation.get("performance") or {}
-        return {"candidate": candidate, "run": evaluation.get("id"),
-                "lineage": run["history"].get("lineage"), "family": view.cands[candidate]["family"],
-                "score": view.display(view.cands[candidate]["value"]), "move": run["history"].get("move"),
-                "change": run["history"].get("change_summary"), "valid": perf.get("valid")}
+        cand = view.cands[candidate]
+        result = {"candidate": candidate, "run": evaluation.get("id"),
+                  "lineage": run["history"].get("lineage"), "family": cand["family"],
+                  "score": view.display(cand["value"]), "move": run["history"].get("move"),
+                  "change": run["history"].get("change_summary"), "valid": perf.get("valid")}
+        if len(cand["values"]) > 1:
+            # The ranking and writer forecast use the mean. The diagnostics
+            # belong to one actual fit, which may have a very different score.
+            result.update(candidate_mean=result["score"], run_score=perf["score"], valid_for_run=evaluation["id"],
+                          fits=[{"run": rid, "score": view.runs[rid]["performance"]["score"]}
+                                for rid in cand["runs"] if view.full_value(view.runs[rid]) is not None])
+        return result
 
     @staticmethod
     def check_failures(view: View, parents: List[str], shown: int = 5) -> List[Dict[str, Any]]:
@@ -303,8 +311,7 @@ class Designer:
             "request": {"mode": request["mode"], "move": move, "instruction": instruction,
                         "step": request.get("step"), "why_this_slot": request.get("why"),
                         "ordered_by_the_person": request.get("instruction"),
-                        "number_of_proposals": int(settings["variation"]["proposals_per_slot"])
-                        if request.get("purpose") != "trial" else 1},
+                        "number_of_proposals": int(settings["variation"]["proposals_per_slot"])},
             "blocks_you_may_change": {n: {"kind": k, "role": self.table[n]["role"]} for n, k in allowed.items()},
             "must_keep": list(settings["space"]["must_keep"]) + (
                 ["Keep the overall shape of the model as in the baseline: change parts within it, do not replace it "
@@ -464,7 +471,7 @@ class Designer:
                 fault = "an exact copy of %s" % existing[self.keys(blocks, settings)["candidate"]]
             if fault is None and not changed:
                 fault = "no block was returned"
-            if not fault and self.proposal_check and (request.get("purpose") or "search") in ("search", "trial"):
+            if not fault and self.proposal_check and (request.get("purpose") or "search") in ("search", "trial", "import"):
                 fault = self.proposal_check(blocks, view)
             if fault:
                 reasons.append("%s: %s" % (proposal.get("name") or "proposal", fault))

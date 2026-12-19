@@ -12,9 +12,8 @@ your evaluator uses.
 ```python
 from examples.abc.abc_guard import ABCGuard
 
-controller.designer.proposal_check = ABCGuard(
-    "features.npz", parse_rule, predict, controller.designer.blocks
-)
+guard = ABCGuard("features.npz", parse_rule, predict, controller.designer.blocks)
+controller.designer.proposal_check = guard
 ```
 
 The only evolving block should be `numerator`. The feature file supplies aligned
@@ -29,5 +28,27 @@ The guard compares both values of `use_hic` against pending and completed
 designs in the current period. A sample match triggers a full comparison
 with relative tolerance `1e-12` and zero absolute tolerance. The guard
 returns a refusal reason or `None` to admit the proposal.
+
+## Checking earlier runs
+
+By default the guard checks only the current run. To prevent a new proposal
+from reproducing an earlier result, first import any seeds you want to evaluate
+again. Then register each earlier run with its original feature file before
+asking writers for proposals.
+
+```python
+previous = "prior/runs/first"
+controller.import_designs({"source": previous, "candidates": ["C3"]},
+                          who="researcher", why="Evaluate the chosen seed again")
+registered = guard.add_history(previous, "prior/adapter/features.npz")
+```
+
+Registration checks that all six feature arrays match in type, values and row
+order. The guard recalculates predictions for completed, scored formulas with
+the current parser and predictor. It stores their source and samples in memory.
+Every refusal still requires a full match in both conditions. The reason
+identifies the earlier run and candidate, or the local candidate for a seed
+already present. Registration adds no designs or scores to the current run.
+Register history again when resuming with a new controller.
 
 Run `python -m pytest tests/test_abc_guard.py` for a synthetic example.

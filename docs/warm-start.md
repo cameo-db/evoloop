@@ -39,8 +39,19 @@ as ideas. The ledger records both.
 evoloop import mysearch --name r2 --from-run mysearch/runs/r1 --top 5 --by "Your Name"
 ```
 
-The designs are trained again in the new run. Use this to continue from a finished search with a
-different budget, strategy or data fraction.
+The earlier run's objective determines which designs rank highest for `--top`. A search that
+minimized loss supplies its lowest-loss designs even when the new search maximizes a score.
+To request particular designs, use `--designs C2 C7`. An explicitly chosen design can lack a
+full score in the source run. Only its evaluation here can put it on the new leaderboard.
+
+An imported design uses one evaluation when fitted in full. It also counts as the first attempt in
+its lineage's protected trial. With a budget of 100, a trained baseline and five successful imports
+leave 94 full evaluations. Rechecks of the same design do not count as additional trial attempts.
+The writer uses `variation.proposals_per_slot` during protected trials too.
+
+If your controller sets `designer.proposal_check`, EvoLoop checks imports before it queues them.
+The baseline and deliberate refits bypass this check. A source checkout includes an optional
+ABC example in `examples/abc/` for comparing predictions with those from earlier runs.
 
 ## Trained weights
 

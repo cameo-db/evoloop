@@ -65,7 +65,8 @@ def state(view: View, settings: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
                 flat += 1
         # A trial is a number of attempts, whatever came of them: a lineage whose children keep failing leaves
         # its trial like any other and does not hold the local slots for ever.
-        attempts = [r for r in finished if r.get("purpose", "search") in ("search", "trial", "baseline")]
+        # A seed fitted here is its lineage's first attempt, just like a baseline or a new design.
+        attempts = [r for r in finished if r.get("purpose", "search") in ("search", "trial", "baseline", "import")]
         lin["finished"], lin["flat"] = len(attempts), flat
         lin["failed_only"] = bool(finished) and lin["best"] is None
         if lin["best"] is None:

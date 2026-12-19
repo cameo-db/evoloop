@@ -165,11 +165,16 @@ class CodexCLIBackend:
             folder = Path(folder)
             (folder / "schema.json").write_text(json.dumps(spec), encoding="utf-8")
             args = build_argv(self.binary, folder, model, self.cfg.effort_for(role))
+            timeout = float(self.cfg.model.call_timeout_seconds)
             try:
                 proc = subprocess.run(args, input=prompt, cwd=folder, capture_output=True,
-                                      encoding="utf-8", errors="replace", timeout=float(self.cfg.model.call_timeout_seconds))
-            except subprocess.TimeoutExpired as exc:
-                raise ModelError(f"Codex {role} timed out") from exc
+                                      encoding="utf-8", errors="replace", timeout=timeout)
+            except subprocess.TimeoutExpired:
+                # No response is available to price. Preserve the requested model and
+                # timeout for the audit without logging partial output or the prompt.
+                error = ModelError(f"Codex {role} timed out after {timeout:g} seconds")
+                error.usage = {"model": model, "cost_usd": None}
+                raise error from None
             except OSError as exc:
                 raise ModelError(f"Cannot start Codex CLI: {exc}") from exc
             usage = parse_result(proc, model)

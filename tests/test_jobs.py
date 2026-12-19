@@ -331,3 +331,30 @@ def test_only_an_edit_whose_parent_was_beaten_since_is_overtaken(tmp_path):
     assert controller.superseded(dict(waiting, history={"mode": "new", "parent": None}), view) is None
     assert controller.superseded(dict(waiting, history={"mode": "local", "parent": view.run_of(better["id"])["id"]}), view) is None
     assert controller.superseded(dict(waiting, purpose="recheck"), view) is None
+
+
+def test_local_cancel_waits_for_the_evaluator_before_reusing_its_files(tmp_path):
+    # A trainer can catch SIGTERM to finish a checkpoint. Once its grace period
+    # is over, cancel must not leave it alive beside the restarted job.
+    local = jobs.Local(gpus=["0"])
+    run = {"id": "probe"}
+    (tmp_path / "ignore_term.py").write_text(
+        "import signal, time\nfrom pathlib import Path\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "Path('ready').touch()\ntime.sleep(8)\n")
+    settings = form.resolve({"run_command": "exec python ignore_term.py"})[0]
+    local.submit(run, str(tmp_path), {"EVO_OUT_DIR": str(tmp_path)}, settings)
+    proc = local.procs["probe"]
+    try:
+        deadline = time.monotonic() + 5
+        while not (tmp_path / "ready").exists() and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert (tmp_path / "ready").exists()
+        local.cancel(run)
+        assert proc.returncode is not None
+        assert "probe" not in local.held and "probe" not in local.procs
+        assert local.state(run)["state"] == "ended"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()

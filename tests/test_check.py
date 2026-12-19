@@ -105,3 +105,10 @@ def test_the_example_evaluator_is_checked_as_it_is(tmp_path):
     folder = search(tmp_path, evaluation__allowance=150)
     found = check.run(folder, wait=30, say=lambda line: None, poll=0.05)
     assert found["ok"]
+
+
+def test_check_requires_the_same_valid_score_as_the_controller():
+    assert check.scored({"valid": True, "score": 0})
+    for score in (True, False, float("nan"), float("inf"), "1.0", None):
+        assert not check.scored({"valid": True, "score": score})
+    assert not check.scored({"valid": "false", "score": 1.0})

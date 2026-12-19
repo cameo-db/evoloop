@@ -383,9 +383,8 @@ class Agents:
                                                         if isinstance(item, dict) and "id" in item],
                                       "notes_shown": [n["id"] for n in notes] if role != "translator" else []}
             if role == "analyst":
-                record["runs_shown"] = list(dict.fromkeys(
-                    item["run"] for key in ("results", "leaderboard") for item in context.get(key) or []
-                    if isinstance(item, dict) and item.get("run")))
+                from .audit import analyst_runs_shown
+                record["runs_shown"] = analyst_runs_shown(context)
             if drawn:
                 record["drawn_model"] = drawn["model"]
         started = time.time()

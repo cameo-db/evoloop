@@ -7,7 +7,7 @@ import pytest
 
 from evoloop import form
 from evoloop.design import Designer
-from evoloop.store import Store, View
+from evoloop.store import Store, View, write_json
 
 
 def parse_rule(source):
@@ -25,7 +25,8 @@ def parse_rule(source):
 
 
 def predict(inputs, rule, use_hic):
-    num = rule(inputs, inputs["hic" if use_hic else "pl"])
+    pl = inputs["pl"]
+    num = rule(inputs, np.where(np.isnan(inputs["hic"]), pl, inputs["hic"]) if use_hic else pl)
     groups = inputs["gene"]
     return num / np.bincount(groups, weights=num)[groups]
 
@@ -104,3 +105,73 @@ def test_designer_can_select_an_alternative_without_launching_a_job(guard, tmp_p
     assert not reason and run["candidate"] == "C2"
     assert designer.blocks("C2") == unique["blocks"]
     assert "C1" in run["history"]["not_chosen"][0]
+
+
+def saved_run(tmp_path, rows):
+    folder = tmp_path / "earlier"
+    store = Store(str(folder))
+    for i, (source, status, score) in enumerate(rows, 1):
+        cid, rid = f"C{i}", f"R{i}"
+        store.append("runs", dict(id=rid, candidate=cid, performance={"status": "designed"}))
+        store.append("runs", dict(id=rid, performance={"status": status, "score": score}))
+        dest = folder / "candidates" / cid
+        dest.mkdir(parents=True)
+        write_json(str(dest / "blocks.json"), {"numerator": source})
+    return folder
+
+
+def test_history_is_opt_in_and_local_seeds_take_precedence(guard, tmp_path):
+    folder = saved_run(tmp_path, [("num = a * c", "done", 0.5), ("num = a * c * dhs", "done", 0.6)])
+    new = {"numerator": "num = a * c * dhs"}
+    local = previous("queued")
+    assert guard(new, local) is None
+    assert guard.add_history(folder, tmp_path / "features.npz") == 2
+    assert guard.add_history(folder, tmp_path / "features.npz") == 0
+    assert "earlier/C2" in guard(new, local)
+    assert "as C1 " in guard({"numerator": "num = 2 * a * c"}, local)
+    assert "earlier/C1" in guard({"numerator": "num = 2 * a * c"}, View({}, {}, {}))
+    assert len(local.runs) == 1 and not local.scored()
+
+
+def test_history_confirms_sample_matches_on_every_row_and_both_conditions(guard, tmp_path):
+    folder = saved_run(tmp_path, [("num = a * c", "done", 0.5)])
+    guard.index = np.array([0, 1, 2])
+    guard.add_history(folder, tmp_path / "features.npz")
+    empty = View({}, {}, {})
+    assert guard({"numerator": "num = a * c * dhs"}, empty) is None
+    assert guard({"numerator": "num = a * hic"}, empty) is None
+    assert "earlier/C1" in guard({"numerator": "num = 2 * a * c"}, empty)
+
+
+def test_history_ignores_unfinished_failed_and_unscored_formulas(guard, tmp_path):
+    rows = [("num = a * c", state, 0.6) for state in ("running", "failed", "invalid", "stopped_early")]
+    rows += [("num = a * c", "done", score) for score in (None, True, float("nan"))]
+    folder = saved_run(tmp_path, rows)
+    assert guard.add_history(folder, tmp_path / "features.npz") == 0
+    assert guard({"numerator": "num = a * c"}, View({}, {}, {})) is None
+
+
+@pytest.mark.parametrize("name", ["a", "dhs", "d", "pl", "hic", "gene"])
+def test_history_requires_matching_features_in_order(guard, tmp_path, name):
+    folder = saved_run(tmp_path, [("num = a * c", "done", 0.5)])
+    old = {key: value.copy() for key, value in guard.inputs.items()}
+    old[name][0] += 1
+    np.savez(tmp_path / "prior.npz", **old)
+    with pytest.raises(ValueError, match=f"feature differs: {name}"):
+        guard.add_history(folder, tmp_path / "prior.npz")
+    assert guard({"numerator": "num = a * c"}, View({}, {}, {})) is None
+
+
+def test_history_allows_the_same_missing_contacts_and_never_loads_labels(guard, tmp_path):
+    folder = saved_run(tmp_path, [("num = a * c", "done", 0.5)])
+    guard.inputs["hic"][2] = np.nan
+    np.savez(tmp_path / "prior.npz", **guard.inputs, labels=np.array([None], dtype=object))
+    assert guard.add_history(folder, tmp_path / "prior.npz") == 1
+    assert "earlier/C1" in guard({"numerator": "num = 2 * a * c"}, View({}, {}, {}))
+
+
+def test_bad_prior_formula_cannot_leave_partial_history(guard, tmp_path):
+    folder = saved_run(tmp_path, [("num = a * c", "done", 0.5), ("num = unknown()", "done", 0.4)])
+    with pytest.raises(ValueError, match="Unknown formula"):
+        guard.add_history(folder, tmp_path / "features.npz")
+    assert guard({"numerator": "num = a * c"}, View({}, {}, {})) is None

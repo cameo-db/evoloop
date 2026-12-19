@@ -16,11 +16,11 @@ import time
 from typing import Any, Callable, Dict, List, Optional
 
 from . import form, jobs, space
-from .store import read_json
+from .store import finite_number, read_json
 
 
 def steps(out: str) -> List[float]:
-    return [float(r["step"]) for r in jobs.read_progress(out, every=True) if isinstance(r.get("step"), (int, float))]
+    return [float(r["step"]) for r in jobs.read_progress(out, every=True) if finite_number(r.get("step"))]
 
 
 def result_of(out: str) -> Optional[Dict[str, Any]]:
@@ -29,7 +29,7 @@ def result_of(out: str) -> Optional[Dict[str, Any]]:
 
 
 def scored(result: Optional[Dict[str, Any]]) -> bool:
-    return bool(result) and bool(result.get("valid")) and isinstance(result.get("score"), (int, float))
+    return bool(result) and result.get("valid") is True and finite_number(result.get("score"))
 
 
 def run(folder: str, wait: float = 1800.0, say: Callable[[str], None] = print, poll: Optional[float] = None) -> Dict[str, Any]:
