@@ -18,15 +18,26 @@ population from the same results."""
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
 import time
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 STREAMS = ("models", "recipes", "runs", "ledger", "calls", "knowledge", "questions", "reviews")
 SCORED = ("done", "stopped_early")
 ENDED = ("done", "stopped_early", "failed", "invalid", "not_run")
 SEARCH_PURPOSES = ("search", "trial")   # runs that take part in selection as designs of their own
+
+
+def finite_number(value: Any) -> bool:
+    """Only real, finite, float-representable JSON numbers are usable measurements."""
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 class Store:
@@ -43,24 +54,28 @@ class Store:
         record.setdefault("t", round(time.time(), 3))
         line = json.dumps(record, sort_keys=True, default=str) + "\n"
         with self._lock:
-            with open(self.path(stream), "a", encoding="utf-8") as handle:
-                handle.write(line)
+            # Separate a torn last record from the next write without deleting evidence.
+            with open(self.path(stream), "a+b") as handle:
+                if handle.seek(0, os.SEEK_END):
+                    handle.seek(-1, os.SEEK_END)
+                    if handle.read(1) != b"\n":
+                        line = "\n" + line
+                handle.write(line.encode("utf-8"))
         return record
 
     def read(self, stream: str) -> List[Dict[str, Any]]:
-        try:
-            with open(self.path(stream), "r", encoding="utf-8") as handle:
-                lines = handle.readlines()
-        except OSError:
-            return []
         out = []
-        for line in lines:
-            line = line.strip()
-            if line:
-                try:
-                    out.append(json.loads(line))
-                except ValueError:
-                    continue   # a line cut short by a crash; the record before it stands
+        try:
+            with open(self.path(stream), "rb") as handle:
+                for line in handle:
+                    try:
+                        record = json.loads(line.decode("utf-8"))
+                    except ValueError:
+                        continue  # A crash can truncate either JSON or a multibyte character.
+                    if isinstance(record, dict):
+                        out.append(record)
+        except FileNotFoundError:
+            pass
         return out
 
     def merged(self, stream: str) -> Dict[str, Dict[str, Any]]:
@@ -130,6 +145,7 @@ class View:
                 # A run stopped part way has a score for the part it ran. It is kept, and shown as provisional, but it
                 # does not rank the design beside full-length fits or make it a parent.
                 part = run["performance"].get("status") == "stopped_early"
+                cand.setdefault("partial_run" if part else "full_run", run)
                 cand["partial" if part else "values"].append(self.sign * float(run["performance"]["score"]))
         for cand in self.cands.values():
             cand["value"] = sum(cand["values"]) / len(cand["values"]) if cand["values"] else None
@@ -148,7 +164,7 @@ class View:
     # --- single runs -----------------------------------------------------------------------------
     def counts(self, run: Dict[str, Any]) -> bool:
         perf = run.get("performance") or {}
-        return perf.get("status") in SCORED and isinstance(perf.get("score"), (int, float)) \
+        return perf.get("status") in SCORED and finite_number(perf.get("score")) \
             and int(run.get("period", 0)) == self.period
 
     def value(self, run_id: str) -> Optional[float]:
@@ -159,7 +175,48 @@ class View:
         return self.cands[run.get("candidate") or run_id]["value"]
 
     def own_value(self, run: Dict[str, Any]) -> Optional[float]:
+        """This run's score, including a provisional measurement from an early stop."""
         return self.sign * float(run["performance"]["score"]) if self.counts(run) else None
+
+    def full_value(self, run: Dict[str, Any]) -> Optional[float]:
+        """A comparable full-length score for decisions in this period."""
+        return self.own_value(run) if (run.get("performance") or {}).get("status") == "done" else None
+
+    def evaluation_of(self, candidate_id: str) -> Dict[str, Any]:
+        """First full fit in this period, or its first provisional fit for display.
+
+        run_of retains the original design's history across refits. Missing current
+        measurements must not fall back to an earlier protocol.
+        """
+        cand = self.cands[candidate_id]
+        return cand.get("full_run") or cand.get("partial_run") or {}
+
+    def gains(self) -> Dict[str, float]:
+        """Changes above the noise floor, in completion order, in higher-is-better units.
+
+        Replay the actual leaderboard. Baselines, imports and refits set the bar.
+        A repeat replaces that design's previous mean, even if the mean drops.
+        """
+        fits: Dict[str, List[float]] = {}
+        means: Dict[str, float] = {}
+        gains: Dict[str, float] = {}
+        best = None
+        for run in sorted(self.runs.values(), key=lambda r: (r.get("ended") or 0, order(r))):
+            value = self.full_value(run)
+            if value is None:
+                continue
+            key = run.get("candidate") or run["id"]
+            values = fits.setdefault(key, [])
+            values.append(value)
+            previous_mean = means.get(key)
+            mean = means[key] = sum(values) / len(values)
+            previous = best
+            if best is None or mean > best:
+                best = mean
+            elif previous_mean == best and mean < best:
+                best = max(means.values())
+            gains[run["id"]] = best - previous if previous is not None and best > previous + self.noise else 0.0
+        return gains
 
     def display(self, value: Optional[float]) -> Optional[float]:
         return None if value is None else self.sign * value
@@ -181,10 +238,56 @@ class View:
         return [r for r in self.runs.values() if (r.get("performance") or {}).get("status") not in ENDED]
 
     def charged(self) -> float:
-        """Evaluations spent: every run that ended with a score, and failures past the uncounted allowance
-        are added by the controller."""
+        """Charges for scored runs, including fractional early stops."""
         return float(sum(float(r.get("charge", 1.0)) for r in self.runs.values()
                          if (r.get("performance") or {}).get("status") in SCORED))
+
+    def _failure_charges(self, settings: Dict[str, Any]) -> Tuple[int, Set[str]]:
+        """Penalties still due and the active retries that are using a charged design's slot."""
+        budget = settings["budget"]
+        failures, rejected = [], []
+        replacements = {}
+        for run in self.runs.values():
+            perf = run["performance"]
+            # A scored retry pays for its original slot in charged(). If the retry fails or is
+            # withdrawn, the penalty stands. Follow retry chains back to the original design.
+            if run.get("purpose") == "rerun" and perf.get("status") in ("designed", "queued", "running") + SCORED:
+                retry = run
+                while retry.get("purpose") == "rerun":
+                    old = self.runs.get(retry["history"].get("rerun_of"))
+                    if not old or old["id"] in replacements or old.get("candidate") != retry.get("candidate"):
+                        break
+                    replacements[old["id"]] = run
+                    retry = old
+            if run.get("purpose", "search") not in SEARCH_PURPOSES:
+                continue
+            if perf.get("rejected"):
+                rejected.append(run)
+            elif perf.get("status") in ("failed", "invalid"):
+                failures.append(run)
+
+        free = int(budget.get("max_uncounted_failures", 0))
+        free_rejections = int(budget.get("max_uncounted_rejections", 0))
+        if not replacements:
+            return max(0, len(failures) - free) + max(0, len(rejected) - free_rejections), set()
+
+        # Apply allowances first. Retrying a free failure cannot release a different design's slot.
+        def charged_ids(rows: List[Dict[str, Any]], allowance: int) -> Set[str]:
+            rows.sort(key=lambda r: (r.get("ended") or 0, order(r)))
+            return {r["id"] for r in rows[allowance:]}
+
+        charged = charged_ids(failures, free) | charged_ids(rejected, free_rejections)
+        active = {r["id"] for old, r in replacements.items() if old in charged and r["performance"]["status"] not in SCORED}
+        return len(charged.difference(replacements)), active
+
+    def spent(self, settings: Dict[str, Any]) -> float:
+        """Total evaluation units, including failures and rejections beyond their allowances."""
+        penalties, _ = self._failure_charges(settings)
+        return self.charged() + penalties
+
+    def replacing_runs(self, settings: Dict[str, Any]) -> Set[str]:
+        """Active retry IDs that must receive the slots released by their original failures."""
+        return self._failure_charges(settings)[1]
 
     def search_runs(self) -> List[Dict[str, Any]]:
         return [r for r in sorted(self.runs.values(), key=order) if r.get("purpose", "search") in SEARCH_PURPOSES]

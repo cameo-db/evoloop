@@ -80,6 +80,21 @@ def test_a_fix_to_the_adapter_during_a_run(tmp_path):
 def test_limits_are_enforced_and_a_rejected_design_is_not_a_failure(tmp_path):
     folder = search(tmp_path, budget__evaluations=14, evaluation__allowance=150, audit__reviews="none", strategist__mode="off",
                     limits={"n_constants": {"max": 4}}, variation__proposals_per_slot=1, population__trial_runs=1)
+    # Leave the initial progress report visible until the controller can stop an
+    # oversized design. The example otherwise finishes between polls on fast machines.
+    adapter = tmp_path / "search" / "adapter" / "run.py"
+    marker = "    progress.flush()\n    control()\n"
+    gate = """    progress.flush()
+    if n > 4:
+        for _ in range(300):
+            if os.path.exists(os.path.join(out_dir, "control.json")):
+                break
+            time.sleep(.01)
+    control()
+"""
+    source = adapter.read_text()
+    assert marker in source
+    adapter.write_text(source.replace(marker, gate, 1))
     recorder = Recorder(folder)
     controller = Controller(folder, "t", poll=0.2, agent_backend=recorder)
     reason = controller.run(max_seconds=240)

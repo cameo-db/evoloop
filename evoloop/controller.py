@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import math
 import os
 import random
 import shutil
@@ -22,7 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from . import approaches, audit, form, jobs, report, schedule, site, skill, space, strategies, strategist, study
 from .agents import AgentError, Agents, AgentsUnavailable
 from .design import Designer
-from .store import ENDED, SCORED, Store, View, read_json, write_json
+from .store import ENDED, SCORED, Store, View, finite_number, read_json, write_json
 
 REPLACEMENTS = 2      # how often the design of one waiting job may be replaced
 STOP_GRACE = 300.0    # seconds a run told to stop is given at the least
@@ -253,7 +254,7 @@ class Controller:
             (self.import_study if request.get("study") else self.import_designs)(request, who, why)
         elif kind == "reference":
             row = {k: request.get(k) for k in ("label", "score", "valid", "test", "parameters", "note", "source")}
-            if not row["label"] or not isinstance(row["score"], (int, float)):
+            if not row["label"] or not finite_number(row["score"]):
                 raise ValueError("a reference row needs a label and a score")
             self.store.append("references", dict(row, id="X%d" % (len(self.store.read("references")) + 1), by=who))
             self.ledger({"kind": "reference", "label": row["label"], "score": row["score"], "by": who, "reason": why, "status": "applied"})
@@ -497,13 +498,14 @@ class Controller:
 
     def finish(self, run: Dict[str, Any], told: Dict[str, Any], result: Any = None, reason: Optional[str] = None) -> None:
         out = self.out_dir(run)
-        result = result if result is not None else read_json(os.path.join(out, "result.json"))
+        result_path = os.path.join(out, "result.json")
+        if result is None:
+            result = read_json(result_path)
+        data = result if isinstance(result, dict) else {}
         perf: Dict[str, Any] = {}
-        diag = (result or {}).get("diagnostics") if isinstance(result, dict) else None
-        diag = diag if isinstance(diag, dict) else {}
-        score = (result or {}).get("score") if isinstance(result, dict) else None
-        ok = isinstance(result, dict) and result.get("valid") and isinstance(score, (int, float)) and score == score \
-            and abs(score) != float("inf")
+        diag = data.get("diagnostics") if isinstance(data.get("diagnostics"), dict) else {}
+        score = data.get("score")
+        ok = data.get("valid") is True and finite_number(score)
         since = run.get("running_since") or (run.get("job") or {}).get("started")
         figures = self.measures(result)
         # Outside a limit (seen on a progress line, in the result, or said by the adapter): rejected, not broken.
@@ -512,7 +514,7 @@ class Controller:
         absent = [m for m in (self.settings.get("limits") or {}) if m not in figures] if ok else []
         if absent and not run.get("rejecting"):
             self.unmeasured = sorted(set(self.unmeasured) | set(absent))
-            run = dict(run, rejecting="the limit on %s cannot be checked: the result does not report it" % ", ".join(absent))
+            run = dict(run, rejecting="the limit on %s cannot be checked without a finite numeric measurement" % ", ".join(absent))
         rejected = run.get("rejecting") or (self.over_limit(figures) if ok else None) or (
             str(result.get("rejected")) if isinstance(result, dict) and not result.get("valid") and result.get("rejected") else None)
         if rejected:
@@ -521,12 +523,13 @@ class Controller:
         elif ok:
             cut = run.get("screened") or run.get("stopped_by")
             perf.update(status="stopped_early" if cut else "done", score=float(score),
-                        valid={k: v for k, v in diag.items() if k != "hidden" and isinstance(v, (int, float)) and not isinstance(v, bool)},
+                        valid={k: v for k, v in diag.items() if k != "hidden" and finite_number(v)},
                         test=diag.get("hidden") if isinstance(diag.get("hidden"), dict) else None,
-                        parameters=diag.get("parameters", result.get("parameters")),
+                        parameters=figures.get("parameters"),
                         best_epoch=result.get("best_epoch", diag.get("best_epoch")),
                         epochs_run=result.get("epochs_run", diag.get("epochs_run")),
-                        signature=result.get("signature") if isinstance(result.get("signature"), list) else None,
+                        signature=(result["signature"] if isinstance(result.get("signature"), list)
+                                   and all(map(finite_number, result["signature"])) else None),
                         inference_speed=result.get("inference_speed"), resource_used=result.get("resource_used"))
         elif told.get("exit") == jobs.CHECK_EXIT:
             # The error goes with the record, so that the writers see it and do not make the same mistake again.
@@ -534,14 +537,22 @@ class Controller:
                         log=jobs.tail(out), error=jobs.excerpt(out, os.path.join(self.run_dir, "work", run["id"])))
         else:
             stopped = run.get("stopped_by")
-            perf.update(status="failed", reason=reason or (
-                "stopped by %s before it gave a result" % stopped.get("who") if stopped else None) or (
-                diag.get("error") if diag else None) or ("no result.json (exit %s)" % told.get("exit")), log=jobs.tail(out))
+            error = diag.get("error") or data.get("error")
+            if not isinstance(result, dict):
+                fallback = ("unreadable or malformed result.json" if os.path.exists(result_path) or result is not None
+                            else "no result.json") + " (exit %s)" % told.get("exit")
+            elif data.get("valid") is not True:
+                fallback = "result.json did not report valid=true"
+            else:
+                fallback = "result.json did not contain a finite numeric score"
+            stopped_reason = "stopped by %s before it gave a result" % stopped.get("who") if stopped else None
+            perf.update(status="failed", reason=str(reason or stopped_reason or error or fallback)[:2000],
+                        log=jobs.tail(out))
             if stopped:
                 perf["status"] = "not_run"   # the person's stop, not the design's failure
             else:   # a crash in training goes to the writers too: the traceback, else the adapter's own error message
                 perf["error"] = jobs.excerpt(out, os.path.join(self.run_dir, "work", run["id"])) or (
-                    str(diag.get("error"))[:1500] if diag and diag.get("error") else "")
+                    str(error)[:1500] if error else "")
         ended = time.time()
         try:   # a job can start and end between two looks at the queue: its own records give the times
             with open(os.path.join(out, "starts.jsonl"), "r", encoding="utf-8") as handle:
@@ -552,6 +563,9 @@ class Controller:
         if since:
             perf["training_minutes"] = round(max(0.0, ended - float(since)) / 60.0, 3)
         fields: Dict[str, Any] = {"performance": perf, "ended": time.time()}
+        if since and not run.get("running_since"):
+            # A fast job can finish between polls. Its backend or start log still knows when it began.
+            fields["running_since"] = since
         if isinstance(result, dict) and isinstance(result.get("captured"), dict):
             fields["captured"] = result["captured"]   # what the job read from the objects it built, and its environment
         if run.get("screened"):
@@ -564,6 +578,8 @@ class Controller:
         """A run is compared, part way, with the runs before it at the same point, and one clearly in the lower
         part is stopped there and charged for what it ran. By default one point, for the first run of a new
         design; with `evaluation.ladder`, several points and every design (successive halving inside a job)."""
+        if int(run.get("period", 0)) != view.period:
+            return  # A late result from an old protocol cannot set this period's cutoff.
         steps, everyone = form.rungs(self.settings)
         ev = self.settings["evaluation"]
         if run.get("screened") or run.get("purpose", "search") not in (("search", "trial") if everyone else ("search",)) \
@@ -586,9 +602,9 @@ class Controller:
             mine = view.sign * float(reached[0]["metric"])
             pool = sorted(seen.values())
             seen[run["id"]] = mine
-            if keep >= 1 or len(pool) < int(ev["screen_min_pool"]):
+            if keep >= 1 or not pool or len(pool) < int(ev["screen_min_pool"]):
                 continue
-            cutoff = pool[int(len(pool) * (1 - keep))]   # the score that the kept share of earlier runs reached
+            cutoff = pool[min(len(pool) - 1, int(len(pool) * (1 - keep)))]   # the score that the kept share of earlier runs reached
             if mine < cutoff - view.noise:
                 jobs.tell(self.out_dir(run), "stop")
                 self.update(run["id"], screened={"at": target, "share": at, "metric": reached[0]["metric"],
@@ -602,16 +618,21 @@ class Controller:
         return min(cap, int(compute["max_running"])) if compute.get("max_running") else cap
 
     def spent(self, view: View) -> float:
-        """Evaluations charged: every scored run; runs that failed or failed the quick check beyond the allowance
-        of uncounted ones; and designs rejected for a limit beyond theirs. So a search whose designs all break,
-        or all break a limit, still comes to an end."""
-        mine = [r for r in view.runs.values() if r.get("purpose", "search") in ("search", "trial")]
-        rejected = sum(1 for r in mine if r["performance"].get("rejected"))
-        unscored = sum(1 for r in mine if r["performance"].get("status") in ("failed", "invalid")
-                       and not r["performance"].get("rejected"))
-        budget = self.settings["budget"]
-        return view.charged() + max(0, unscored - int(budget["max_uncounted_failures"])) \
-            + max(0, rejected - int(budget["max_uncounted_rejections"]))
+        return view.spent(self.settings)
+
+    def funded_slots(self, view: View, *, include_reserved: bool = False) -> int:
+        """Whole evaluations left after reserving the final refits. Early stops can free a slot."""
+        remaining = float(self.settings["budget"]["evaluations"] or 0) - self.spent(view)
+        slots = max(0, math.floor(remaining + 1e-10))
+        reserved = int(self.reserve())
+        if include_reserved or not reserved or not slots:
+            return slots
+        # A retry replacing a paid failure already owns its slot. A budget cut
+        # cannot turn that reservation into a final fit of a different design.
+        replacing = len(view.replacing_runs(self.settings))
+        if not replacing and slots <= reserved and len(view.scored()) < slots:
+            return 1  # First obtain enough distinct designs to fit again.
+        return min(slots, max(replacing, slots - reserved))
 
     def unscored_streak(self, view: View) -> int:
         """How many of the most recent designs in a row ended without a score because they broke. A design
@@ -633,19 +654,21 @@ class Controller:
         if not isinstance(result, dict):
             return {}
         diag = result.get("diagnostics") if isinstance(result.get("diagnostics"), dict) else {}
-        out = {k: v for k, v in diag.items() if k != "hidden" and isinstance(v, (int, float)) and not isinstance(v, bool)}
-        if isinstance(result.get("parameters"), (int, float)):
+        out = {k: v for k, v in diag.items() if k != "hidden" and finite_number(v)}
+        if finite_number(result.get("parameters")):
             out["parameters"] = result["parameters"]
         speed = result.get("inference_speed")
-        if isinstance(speed, dict) and isinstance(speed.get("examples_per_s"), (int, float)):
+        if isinstance(speed, dict) and finite_number(speed.get("examples_per_s")):
             out["examples_per_s"] = speed["examples_per_s"]
         return out
 
     def over_limit(self, figures: Dict[str, Any]) -> Optional[str]:
         for metric, bound in (self.settings.get("limits") or {}).items():
             value = figures.get(metric)
-            if not isinstance(value, (int, float)) or isinstance(value, bool):
+            if metric not in figures:
                 continue
+            if not finite_number(value):
+                return "%s needs a finite numeric measurement" % metric
             if "max" in bound and value > bound["max"]:
                 return "%s is %g, above the limit of %g" % (metric, value, bound["max"])
             if "min" in bound and value < bound["min"]:
@@ -775,26 +798,38 @@ class Controller:
         in_flight = view.in_flight()
         # A run that is recorded but not yet submitted holds no slot: it is what the free slots are for.
         started = [r for r in in_flight if r.get("job")]
+        funded = self.funded_slots(view)
         free = self.capacity() - len(started) - len(self.designing)
-        while self.pending and free > 0 and not self.draining and not self.blocked and not self.unmeasured:
+        if self.draining or self.blocked or self.unmeasured or self.passed(view) or self.stop_now:
+            return
+        # Pending includes imports, refits and jobs saved by an interrupted controller.
+        # They reserve slots before any new proposals and obey the same dispatch cap.
+        submitted = []
+        if self.pending:
+            # Keep a replacement's paid slot with that retry. Final fits also
+            # take priority over ordinary saved designs after a budget cut.
+            replacing = view.replacing_runs(self.settings)
+            self.pending.sort(key=lambda r: (r["id"] not in replacing, r.get("purpose") != "final"))
+        while self.pending and free > 0 and not self.blocked and len(started) + len(submitted) < funded:
             run = self.pending.pop(0)
-            if run["id"] not in view.runs:
-                self.store.append("runs", run)
             self.submit(run)
             free -= 1
-        if free <= 0 or self.draining or self.pending or self.blocked or self.unmeasured or self.passed(view):
+            submitted.append(run)
+        if free <= 0 or self.pending or self.blocked:
             return
-        budget = float(self.settings["budget"]["evaluations"] or 0) - self.reserve()
-        committed = self.spent(view) + len(in_flight) + len(self.designing)
+        committed = len(in_flight) + len(self.designing)
         # On a busy cluster nothing more is written while `compute.max_waiting` jobs await their first start.
-        # Only jobs waiting for the kind of GPU a new design would ask for count: one that waits for the larger type
-        # says nothing about whether the usual type is free.
-        usual = jobs.gpu_type_for({}, self.settings["compute"])
-        waiting = sum(1 for r in in_flight if r["performance"].get("status") == "queued"
-                      and jobs.gpu_type_for(r, self.settings["compute"]) == usual) if self.backend.name == "slurm" else 0
+        # Only queued jobs for the usual GPU type count, including submissions
+        # made earlier in this turn that the input view has not seen yet.
+        waiting = 0
+        if self.backend.name == "slurm":
+            usual = jobs.gpu_type_for({}, self.settings["compute"])
+            waiting = sum(1 for r in started if r["performance"].get("status") == "queued"
+                          and jobs.gpu_type_for(r, self.settings["compute"]) == usual)
+            waiting += sum(1 for r in submitted if jobs.gpu_type_for(r, self.settings["compute"]) == usual)
         new_period = any(r.get("purpose") == "reference" for r in in_flight) and not view.scored()
         strategy = strategies.make(self.settings)
-        while free > 0 and committed < budget and waiting < int(self.settings["compute"]["max_waiting"]) and not new_period \
+        while free > 0 and committed < funded and waiting < int(self.settings["compute"]["max_waiting"]) and not new_period \
                 and not self.agents.available() and self.refused < STALL and self.unscored_streak(view) < STALL:
             planned = [mode for _, mode, _ in self.designing]
             # What is being written now is not in the results yet: the strategy is told, so that two slots
@@ -865,7 +900,8 @@ class Controller:
                     "objective": settings["objective"], "budget_used": round(schedule.fraction_used(view, settings), 3),
                     "options": [{"index": i, "mode": o["mode"], "parents": o.get("parents"), "why": o.get("why"),
                                  "share_owed": o.get("share_owed")} for i, o in enumerate(options)],
-                    "code_would_choose": shadow, "returns_so_far": schedule.credit(view),
+                    "code_would_choose": shadow, "returns_so_far": schedule.credit(
+                        view, float(settings["schedule"]["founder_credit"])),
                     "leaderboard": [self.designer.summary(view, c["id"]) for c in view.scored()[:8]]}, about="next slot")
                 choice = reply.get("choice")
                 if isinstance(choice, int) and 0 <= choice < len(options):
@@ -906,30 +942,37 @@ class Controller:
                 if request.get("coordinator"):
                     run["history"]["coordinator"] = request["coordinator"]
                 self.store.append("runs", run)
-                if self.draining:
-                    self.pending.append(run)   # written before the stop was asked: kept, and started if the run goes on
-                else:
-                    self.submit(run)
+                # All submissions go through start(), including after a budget change or stop.
+                self.pending.append(run)
             view = self.view()
         self.designing = still
         return view
 
     # --- housekeeping ----------------------------------------------------------------------------
     def housekeeping(self, view: View) -> None:
+        # Test each future once. A second done() check during filtering can
+        # discard a reply that completed between those two observations.
+        pending_side = []
         for kind, future, since in self.side:
-            if kind == "analyst" and future.done():
+            if kind == "strategist" or not future.done():
+                pending_side.append((kind, future, since))
+            elif kind == "analyst":
                 try:
                     done = future.result()
                 except Exception:
                     done = False
                 if not done:   # the call failed: those results are shown again at the next analysis
+                    # Revisit a failed batch only with fresh results, never on every poll.
+                    self.state["analysis_failed_at"] = int(self.state["analysed"])
                     self.state["analysed"] = min(int(self.state["analysed"]), since)
         # A finished meeting of the strategist stays until its decisions are taken up, further down.
-        self.side = [item for item in self.side if not item[1].done() or item[0] == "strategist"]
+        self.side = pending_side
         scored = [r for r in view.runs.values() if r["performance"].get("status") in SCORED]
         designs = [r for r in scored if r.get("purpose", "search") in ("search", "trial", "baseline")]
-        budget = float(self.settings["budget"]["evaluations"] or 0) - self.reserve()
-        room = self.spent(view) + len(view.in_flight()) + len(self.designing) < budget
+        pending_before = len(self.pending)
+        slots = max(0, self.funded_slots(view) - len(view.in_flight()) - len(self.designing))
+        if self.draining or self.stop_now or self.passed(view):
+            slots = 0
         # A change of the run's length begins a new period: the leaders are fitted again, or continued.
         period = int(self.settings["_period"])
         if period > int(self.state["period"]):
@@ -942,24 +985,32 @@ class Controller:
                 if cand["lineage"] not in seen:
                     seen.add(cand["lineage"])
                     leaders.append(cand["id"])
-            for cand in leaders[:int(ev["leaders_refit"])]:
+            leaders = leaders[:min(slots, int(ev["leaders_refit"]))]
+            for cand in leaders:
                 # The reference is fitted with the seed in force now, and continues the candidate's latest checkpoint.
-                latest = [old.runs[r] for r in old.cands[cand]["runs"] if old.counts(old.runs[r])][-1]
+                latest = [old.runs[r] for r in old.cands[cand]["runs"] if old.full_value(old.runs[r]) is not None][-1]
                 run = self.designer.again(view, cand, "reference", int(ev["seed"]), self.settings, period=period)
                 if how == "continue" or (how == "auto" and can_continue):
                     run["continue_from"] = self.checkpoint_dir(latest)
                 self.queue(run)
-            self.ledger({"kind": "period", "period": period, "leaders": leaders[:int(ev["leaders_refit"])],
+            self.ledger({"kind": "period", "period": period, "leaders": leaders,
                          "how": "continued from checkpoints" if (how == "continue" or (how == "auto" and can_continue))
                          else "fitted again"})
+            self.state["screen"] = {}
             self.state["period"] = period
+            slots -= len(leaders)
             write_json(os.path.join(self.run_dir, "controller.json"), self.state)   # so a restart does not queue them twice
+        self.repeats(view, designs, slots)
+        # Account for newly reserved evaluations before asking for another forecast.
+        if len(self.pending) > pending_before:
+            view = self.view()
+        room = slots > 0 and self.funded_slots(view) > len(view.in_flight()) + len(self.designing)
         self.strategy_turn(view, room)
         level = self.settings["harness"]["level"]
-        self.repeats(view, designs, room)
         every = int(self.settings["harness"]["analyst_every"] or 0)
         seen = [r for r in view.ended() if r["performance"].get("status") != "not_run"]
-        if level != "minimal" and every > 0 and len(seen) - int(self.state["analysed"]) >= every \
+        if not self.draining and not self.stop_now and level != "minimal" and every > 0 and len(seen) - int(self.state["analysed"]) >= every \
+                and len(seen) > int(self.state.get("analysis_failed_at", -1)) \
                 and not any(item[0] == "analyst" for item in self.side) and not self.agents.available() \
                 and not strategist.reserve_reached(self.agents, self.settings):
             since = int(self.state["analysed"])
@@ -969,7 +1020,7 @@ class Controller:
         # A review falls due when the evaluations spent pass its share of the budget. What is remembered is the
         # number spent at the last one, not the share: when the budget is raised, the shares that now lie ahead
         # are reviewed again.
-        spent, total = view.charged(), float(self.settings["budget"]["evaluations"] or 0)
+        spent, total = self.spent(view), float(self.settings["budget"]["evaluations"] or 0)
         if "review_at" not in self.state:      # a run from before this was kept: nothing behind it is reviewed twice
             self.state["review_at"] = spent if self.state["reviewed"] else 0.0
         due = [p for p in form.review_points(self.settings)
@@ -982,7 +1033,6 @@ class Controller:
         if asked:
             self.review(view, "asked for by the person", asked if isinstance(asked, list) else None, asked=True)
 
-    # --- the strategist and the spend governor ---------------------------------------------------
     # --- fits of a design that already has one ---------------------------------------------------
     # By default a design is fitted once. Everything here is something the person chose, and every fit it
     # queues is charged to the budget like any other run.
@@ -998,35 +1048,42 @@ class Controller:
         count = int(self.settings["evaluation"].get("final_refits") or 0)
         if count <= 0 or self.state.get("final_queued"):
             return False
+        # The person may have reduced the budget while earlier jobs were running.
+        best = view.scored()[:min(count, self.funded_slots(view, include_reserved=True))]
+        if not best:
+            return False
         self.state["final_queued"] = True
         write_json(os.path.join(self.run_dir, "controller.json"), self.state)   # so a restart does not queue them twice
         seed = int(self.settings["evaluation"]["seed"])
-        best = view.scored()[:count]
         for cand in best:
             self.queue(self.designer.again(view, cand["id"], "final", seed + len(cand["runs"]), self.settings))
         self.ledger({"kind": "repeat", "what": "final", "designs": [c["id"] for c in best], "status": "applied",
                      "why": "evaluation.final_refits: the best designs are fitted again before the search ends"})
         return bool(best)
 
-    def repeats(self, view: View, designs: List[Dict[str, Any]], room: bool) -> None:
+    def repeats(self, view: View, designs: List[Dict[str, Any]], slots: int) -> None:
         ev = self.settings["evaluation"]
         seed = int(ev["seed"])
         # The leader is partly the luckiest fit. Fitted again on a new seed, its score becomes the mean of its fits.
         every = int(ev["recheck_every"] or 0)
-        if every > 0 and len(designs) // every > int(self.state["rechecked"]) and view.best() and room:
+        if every > 0 and len(designs) // every > int(self.state["rechecked"]) and view.best() and slots > 0:
             self.state["rechecked"] = len(designs) // every
             leader = view.best()
             self.queue(self.designer.again(view, leader["id"], "recheck", seed + len(leader["runs"]), self.settings))
+            slots -= 1
         # The noise, measured: the baseline is fitted `noise_fits` times in all, and the spread of its scores
         # replaces the value the person gave. Until then the search goes on with that value.
         fits = int(ev.get("noise_fits") or 0)
         base = next((r for r in view.runs.values() if r.get("purpose") == "baseline"), None)
         if fits >= 2 and not self.state["noise_measured"] and base is not None and float(base.get("charge", 1.0)) > 0:
             cand = view.cands[base.get("candidate") or base["id"]]
-            for k in range(int(self.state["noise_queued"]), fits - 1):
+            queued = int(self.state["noise_queued"])
+            until = min(fits - 1, queued + slots)
+            for k in range(queued, until):
                 self.queue(self.designer.again(view, cand["id"], "noise", seed + 1 + k, self.settings))
-            if int(self.state["noise_queued"]) < fits - 1:
-                self.state["noise_queued"] = fits - 1
+                slots -= 1
+            if queued < until:
+                self.state["noise_queued"] = until
                 write_json(os.path.join(self.run_dir, "controller.json"), self.state)
             done = [view.runs[r] for r in cand["runs"] if view.runs[r]["performance"].get("status") in ENDED]
             if len(cand["runs"]) >= fits and len(done) == len(cand["runs"]):
@@ -1046,7 +1103,7 @@ class Controller:
                                         "the noise stays at the value given. If the scores are identical, check that the "
                                         "evaluator uses EVO_SEED"})
         # A lineage about to be dropped: its best design is fitted once more, and the lineage is judged again.
-        if ev.get("retire_recheck") and room and self.settings["strategy"]["mechanism"] == "lineage":
+        if ev.get("retire_recheck") and slots > 0 and self.settings["strategy"]["mechanism"] == "lineage":
             from .strategies.lineage import state as lineage_state
             for lin in lineage_state(view, self.settings).values():
                 due = lin.get("control_due")
@@ -1054,11 +1111,15 @@ class Controller:
                     self.queue(self.designer.again(view, due, "control", seed + len(view.cands[due]["runs"]), self.settings))
                     break      # one a turn: the next view shows this one in flight
 
+    # --- the strategist and the spend governor ---------------------------------------------------
     def strategy_turn(self, view: View, room: bool) -> None:
         s = self.settings["strategist"]
         # Decisions of a meeting that has ended are checked and applied here, on the controller's own thread.
-        for kind, future, _ in self.side:
-            if kind == "strategist" and future.done():
+        pending_side = []
+        for kind, future, since in self.side:
+            if kind != "strategist" or not future.done():
+                pending_side.append((kind, future, since))
+            else:
                 try:
                     decisions = future.result()
                 except Exception as exc:   # a fault in a meeting is on the record, never silent
@@ -1067,7 +1128,7 @@ class Controller:
                                  "why": "the meeting failed: %s: %s" % (type(exc).__name__, exc)})
                 self.take_decisions(decisions)
                 view = self.view()
-        self.side = [item for item in self.side if not (item[0] == "strategist" and item[1].done())]
+        self.side = pending_side
         scored = strategist.designs_ever(view)
         theirs = [o for o in self.state["forced"] if not o.get("by_person")]
         if s["mode"] == "off" and theirs:
@@ -1096,7 +1157,7 @@ class Controller:
                 self.ledger({"kind": "set", "key": step["key"], "value": step["value"], "old": form.get(self.settings, step["key"]),
                              "by": strategist.GOVERNOR, "reason": step["reason"], "status": "applied"})
                 self.refresh()
-        if s["mode"] == "off" or not room or self.draining or any(item[0] == "strategist" for item in self.side) \
+        if s["mode"] == "off" or not room or self.draining or self.stop_now or any(item[0] == "strategist" for item in self.side) \
                 or self.agents.available() or strategist.reserve_reached(self.agents, self.settings):
             return
         since = scored - int(self.state["met_at"])
@@ -1106,6 +1167,12 @@ class Controller:
             why = "%d designs since the last meeting" % since
         elif stuck >= int(s["plateau"]) and since >= max(3, int(s["plateau"]) // 2):
             why = "no rise in the best score for %d designs" % stuck
+        # Outstanding writers and submitted jobs cannot be steered retroactively.
+        # Require a full window of unreserved evaluations at meeting dispatch.
+        if self.settings["agents"]["backend"] == "codex_cli":
+            unreserved = self.funded_slots(view) - len(view.in_flight()) - len(self.designing)
+            if unreserved < int(s["horizon"]):
+                return
         if why and scored >= 3:
             before = int(self.state["met_at"])
             self.state["met_at"] = scored
@@ -1139,12 +1206,20 @@ class Controller:
         best = view.best()
         args = decision.get("args") if isinstance(decision.get("args"), dict) else {}
         expects = decision.get("expects") if isinstance(decision.get("expects"), dict) else None
-        return self.ledger(dict({
+        entry = dict({
             "kind": "decision", "by": strategist.BY, "action": decision.get("action") if isinstance(decision.get("action"), str)
             else repr(decision.get("action"))[:60], "args": json.loads(json.dumps(args, default=str)),
             "reason": str(decision.get("reason") or "")[:600], "expects": expects, "call": decision.get("call"),
-            "best_before": view.display(best["value"]) if best else None, "effects": effects,
-            "at_designs": strategist.designs_ever(view), "chat": decision.get("chat")}, **fields))
+            "best_before": view.display(best["value"]) if best else None, "effects": effects, "period": view.period,
+            "at_designs": strategist.designs_ever(view), "chat": decision.get("chat")}, **fields)
+        # Chat actions have no meeting snapshot. Only meet() supplies this reference.
+        if expects and not decision.get("chat") and decision.get("forecast_reference"):
+            entry["forecast_reference"] = decision["forecast_reference"]
+            if entry.get("status") == "applied":  # A late reply can arrive even after the final evaluation.
+                outcome = strategist.score(view, entry, int(self.settings["strategist"]["horizon"]))
+                if outcome:
+                    entry["outcome"] = outcome
+        return self.ledger(entry)
 
     def decide(self, decision: Dict[str, Any]) -> None:
         view = self.view()
@@ -1204,10 +1279,16 @@ class Controller:
             self.ledger({"kind": kind, "target": decision_id, "by": who, "reason": why, "status": "refused", "why": fault})
             return
         best = view.best()
-        # Scored from now, not from when it was proposed, and with the effects as worked out now.
-        self.store.append("ledger", {"id": decision_id, "status": "approved", "answered_by": who, "answer_reason": why,
-                                     "t": time.time(), "best_before": view.display(best["value"]) if best else None,
-                                     "effects": effects})
+        # Recheck the action against today's leader. Approval cannot change what the agent predicted.
+        update = {"id": decision_id, "status": "approved", "answered_by": who, "answer_reason": why,
+                  "t": time.time(), "best_before": view.display(best["value"]) if best else None,
+                  "at_evaluations": sum(r["performance"].get("status") in SCORED for r in view.runs.values()),
+                  "period": view.period, "at_designs": strategist.designs_ever(view), "effects": effects}
+        if held[0].get("forecast_reference"):
+            outcome = strategist.score(view, held[0], int(self.settings["strategist"]["horizon"]))
+            if outcome:
+                update["outcome"] = outcome
+        self.store.append("ledger", update)
         self.enact(decision_id, effects, approved=True)
         self.ledger({"kind": kind, "target": decision_id, "by": who, "reason": why, "status": "applied"})
 
@@ -1221,16 +1302,19 @@ class Controller:
 
     def review(self, view: View, why: str, roles: Any = None, asked: bool = False) -> None:
         """A review of the agents. Past the reserve of the spend cap only one the person asked for is made."""
-        if self.agents.available() or (strategist.reserve_reached(self.agents, self.settings) and not asked):
+        if self.draining or self.stop_now or self.agents.available() or (strategist.reserve_reached(self.agents, self.settings) and not asked):
             return
         self.side.append(("review", self.pool.submit(audit.review, self.store, self.agents, view, self.settings, why, roles), 0))
 
     # --- the loop --------------------------------------------------------------------------------
     def finished(self, view: View) -> Optional[str]:
         started = [r for r in view.in_flight() if r.get("job")]
-        # A run recorded but never started does not keep a draining or blocked search alive: it starts when the run goes on.
-        idle = not started and not self.designing and (not self.pending or self.draining or bool(self.blocked) or bool(self.unmeasured) or bool(self.code_changed))
         budget = float(self.settings["budget"]["evaluations"] or 0)
+        funded = self.funded_slots(view)
+        # A saved but unstarted job may be resumed if the budget is extended.
+        waiting = (self.pending and not (self.draining or self.blocked or self.unmeasured or self.code_changed
+                                        or not funded or self.passed(view)))
+        idle = not started and not self.designing and not waiting
         if self.stop_now:
             return "interrupted"
         hours = self.settings["budget"].get("wall_clock_hours")
@@ -1245,15 +1329,18 @@ class Controller:
             return "paused: %s" % self.code_changed
         self.unmeasured = [m for m in self.unmeasured if m in (self.settings.get("limits") or {})]
         if self.unmeasured:
-            return ("paused: limits name %s, which the results do not report. Make the adapter report it (in result.json: "
+            return ("paused: limits name %s, which need finite measurements. Have the adapter report them (in result.json: "
                     "under diagnostics, or as parameters or inference_speed.examples_per_s), or remove the limit with "
                     "`evoloop set ... limits=...`; then continue the run" % ", ".join(self.unmeasured))
         if self.passed(view):
             return "the success threshold was passed"
-        if self.spent(view) >= budget - self.reserve():
+        if not funded:
             if self.final_refits(view):
-                return None      # the best designs are being fitted again: the search ends when those fits do
-            return "the budget of %d evaluations is spent" % budget
+                return None  # Their reserved slots become available to the final fits.
+            remaining = budget - self.spent(view)
+            if remaining > 1e-10:
+                return "the budget has %g evaluation units left, too little to start another full evaluation" % remaining
+            return "the budget of %g evaluations is spent" % budget
         if self.blocked and self.submit_failures < 3:
             return None   # a submission is tried again after a pause
         if self.blocked or self.agents.available():
@@ -1291,10 +1378,16 @@ class Controller:
         timed("requests", self.refresh)
         approaches.sync(self.store, self.settings)
         self.note_skill()
+        hours = self.settings["budget"].get("wall_clock_hours")
+        if hours and time.time() - self.started >= float(hours) * 3600:
+            self.draining = True
         view = timed("reading the records", self.view)
         timed("checking jobs", self.follow, view)
         view = timed("collecting results", self.collect, timed("reading the records", self.view))
         timed("agents due", self.housekeeping, view)
+        # Housekeeping can reserve refits or references in this very turn.
+        if self.pending:
+            view = timed("reading the records", self.view)
         timed("starting designs", self.start, view)
         view = timed("reading the records", self.view)
         self.note_turn(time.time() - began, took)
@@ -1349,7 +1442,7 @@ class Controller:
             self.tidy_seats(close=True)
         view = self.view()
         ended = not reason.startswith(("interrupted", "paused"))
-        if ended and 1.0 in form.review_points(self.settings) and "end" not in self.state["reviewed"] and not self.agents.available() \
+        if ended and not self.draining and 1.0 in form.review_points(self.settings) and "end" not in self.state["reviewed"] and not self.agents.available() \
                 and not strategist.reserve_reached(self.agents, self.settings):
             self.state["reviewed"].append("end")
             try:

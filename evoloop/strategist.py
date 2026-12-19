@@ -20,7 +20,8 @@ With `strategist.mode: act`, a decision is applied at once unless its action is 
 `strategist.ask_first`, it moves a share by more than `strategist.max_share_shift`, or it changes a
 setting the person changed during the run; those wait for the person's yes (`evoloop approve`). With
 `advise`, every decision waits. New designs never fall below `strategist.min_new_share`. Every
-decision is a ledger entry with what it expects, and is scored `strategist.horizon` designs later.
+decision is a ledger entry with what it expects. The forecast window starts at the snapshot the
+strategist saw and lasts the configured number of completed designs, even if the reply comes later.
 
 **The spend governor** is code. It watches what the agents cost per design against
 `budget.model_dollars`, and when the run is on course to pass the cap it makes the run cheaper, one
@@ -32,7 +33,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import form, schedule, strategies
 from .agents import AgentError, Agents, spend
-from .store import SCORED, Store, View
+from .store import SCORED, Store, View, order
 
 BY = "strategist"
 GOVERNOR = "spend governor"
@@ -55,7 +56,7 @@ MENU = {
 
 def designs(view: View) -> List[Dict[str, Any]]:
     """Scored designs of the search in the current period, in the order they ended."""
-    return sorted((r for r in view.search_runs() if view.own_value(r) is not None), key=lambda r: r.get("ended", 0))
+    return sorted((r for r in view.search_runs() if view.full_value(r) is not None), key=lambda r: r.get("ended", 0))
 
 
 def designs_ever(view: View) -> int:
@@ -68,13 +69,11 @@ def designs_ever(view: View) -> int:
 def since_gain(view: View) -> int:
     """Designs scored since the best score last rose by more than the noise. The baseline and the
     references of a period set the best to beat; only designs of the search count toward the stretch."""
-    best, since = None, 0
-    scored = [r for r in view.runs.values() if view.own_value(r) is not None]
-    for run in sorted(scored, key=lambda r: r.get("ended", 0)):
-        value = view.own_value(run)
-        if best is None or value > best + view.noise:
-            best, since = value if best is None else max(best, value), 0
-        elif run.get("purpose", "search") in ("search", "trial"):
+    since = 0
+    for index, (rid, delta) in enumerate(view.gains().items()):
+        if index == 0 or delta > 0:
+            since = 0
+        elif view.runs[rid].get("purpose", "search") in ("search", "trial"):
             since += 1
     return since
 
@@ -92,6 +91,9 @@ def spending(store: Store, agents: Agents, view: View, settings: Dict[str, Any])
     out: Dict[str, Any] = {"dollars": round(agents.dollars, 4), "cap": cap, "calls": agents.count,
                            "designs_written": len(written), "designs_scored": designs_ever(view),
                            "by_role": {r: round(row["dollars"], 4) for r, row in spend(store).items()}}
+    if settings["agents"]["backend"] == "codex_cli":
+        out.update(dollars=None, by_role={r: None for r in out["by_role"]})
+        return out
     if len(written) >= 5 and agents.dollars > 0:
         rate = agents.dollars / len(written)
         if len(written) >= 20:
@@ -99,7 +101,7 @@ def spending(store: Store, agents: Agents, view: View, settings: Dict[str, Any])
             recent = sum(float(c.get("cost_usd") or 0.0) for c in store.read("calls") if c.get("t", 0) >= start)
             rate = recent / 20.0
         flying = sum(1 for r in view.in_flight() if r.get("purpose", "search") in ("search", "trial"))
-        left = max(0.0, float(budget["evaluations"] or 0) - view.charged() - flying)
+        left = max(0.0, float(budget["evaluations"] or 0) - view.spent(settings) - flying)
         out.update(per_design=round(rate, 4), designs_still_to_write=int(left),
                    projected=round(agents.dollars + rate * left, 2))
         if cap is not None and rate > 0:
@@ -125,7 +127,7 @@ def facts(store: Store, agents: Agents, view: View, settings: Dict[str, Any], wh
     families = [(view.models.get(r.get("model")) or {}).get("family") for r in recent]
     distances = [r["history"].get("distance") for r in recent[-10:] if isinstance(r["history"].get("distance"), (int, float))]
     best = view.best()
-    card = audit.scorecard(store, view)
+    card = audit.scorecard(store, view, float(settings["schedule"]["founder_credit"]))
     cross = {k: v for k, v in card["by_move"].items() if k in form.CROSS_KINDS}
     population = strategies.make(settings).population(view, settings)
     earlier = [{"id": e["id"], "action": e.get("action"), "args": e.get("args"), "status": e.get("status"),
@@ -133,18 +135,18 @@ def facts(store: Store, agents: Agents, view: View, settings: Dict[str, Any], wh
                for e in store.merged_list("ledger") if e.get("kind") == "decision"][-8:]
     return {
         "why_now": why,
-        "budget": {"evaluations": settings["budget"]["evaluations"], "spent": round(view.charged(), 1),
+        "budget": {"evaluations": settings["budget"]["evaluations"], "spent": round(view.spent(settings), 1),
                    "fraction": round(schedule.fraction_used(view, settings), 3)},
         "agent_spend": spending(store, agents, view, settings),
         "best": {"candidate": best["id"], "score": view.display(best["value"]), "family": best["family"]} if best else None,
         "noise_floor": view.noise,
         "designs_since_the_best_rose": since_gain(view),
-        "returns_by_mode": {m: {k: round(v, 2) for k, v in row.items()} for m, row in schedule.credit(view).items()},
+        "returns_by_mode": card["by_mode"],
         "returns_by_move": card["by_move"], "crossover_by_kind": cross,
         "writer_forecasts": card.get("writer"),
         "population": [{k: v for k, v in row.items() if k != "population"} for row in population[:12]],
         "variety": {"families_in_the_last_%d_designs" % len(recent): len(set(families)),
-                    "most_common_family": max(set(families), key=families.count) if families else None,
+                    "most_common_family": max(dict.fromkeys(families), key=families.count) if families else None,
                     "mean_distance_of_the_last_designs": round(sum(distances) / len(distances), 3) if distances else None},
         "schedule": {"phase": phase["index"], "until": phase["until"],
                      "shares_of_this_phase": {k: phase.get(k, 0.0) for k in ("new", "cross", "local")},
@@ -167,15 +169,27 @@ def menu(settings: Dict[str, Any]) -> Dict[str, Any]:
 
 def meet(store: Store, agents: Agents, view: View, settings: Dict[str, Any], why: str) -> List[Dict[str, Any]]:
     """One meeting: the decisions as the agent gave them. Checked and applied by the controller."""
+    # The controller can finish other jobs or change the settings while the agent thinks.
+    # Anchor the prediction to this exact view, independently of when the action takes effect.
+    horizon = int(settings["strategist"]["horizon"])
+    best = view.best()
+    reference = {"candidate": best["id"] if best else None, "score": view.display(best["value"]) if best else None,
+                 "period": view.period, "designs": len(designs(view)), "horizon": horizon, "noise": view.noise}
     try:
-        reply = agents.call("strategist", {"objective": settings["objective"], "facts": facts(store, agents, view, settings, why),
-                                           "menu": menu(settings)}, about=why)
+        context = {"objective": settings["objective"], "facts": facts(store, agents, view, settings, why),
+                   "menu": menu(settings), "forecast_horizon": horizon}
+        if settings["agents"]["backend"] == "codex_cli":
+            context["leading_changes"] = [{"candidate": c["id"], "score": view.display(c["value"]),
+                                            "change": view.run_of(c["id"])["history"].get("change_summary")}
+                                           for c in view.scored()[:6]]
+            context["lessons"] = store.read("knowledge")[-8:]
+        reply = agents.call("strategist", context, about=why)
     except AgentError:
         return []
     out = []
     for decision in (reply.get("decisions") or [])[:2]:
         if isinstance(decision, dict) and isinstance(decision.get("action"), str):
-            out.append(dict(decision, call=reply.get("_call")))
+            out.append(dict(decision, call=reply.get("_call"), forecast_reference=reference))
     return out
 
 
@@ -315,19 +329,40 @@ def work_out(decision: Dict[str, Any], view: View, settings: Dict[str, Any], led
 
 
 def score(view: View, entry: Dict[str, Any], horizon: int) -> Optional[Dict[str, Any]]:
-    """What followed a decision, once `horizon` designs have been scored since it: the rise in the best
-    score in noise floors, beside what the strategist expected. It shows what followed, not what the
-    decision caused: there is no run without the decision to compare with."""
-    after = [r for r in designs(view) if r.get("ended", 0) > entry.get("t", 0)]
+    """Score the forecast, including work already in flight. It cannot demonstrate causation.
+
+    Older records without a meeting snapshot use the decision or approval time and the recorded
+    prediction length, falling back to the current setting only when the length is unavailable.
+    """
+    ref = entry.get("forecast_reference") or {}
+    if ref.get("period", entry.get("period", 0)) != view.period:
+        return None  # Scores from different protocols cannot be compared.
+    expects = entry.get("expects") or {}
+    window = ref.get("horizon", expects.get("within"))
+    if type(window) is int and window > 0:
+        horizon = window
+    if ref:
+        if ref.get("score") is None:
+            return None  # No comparable leader was shown, so its gain is undefined.
+        after = designs(view)[ref["designs"]:]
+    else:
+        after = [r for r in designs(view) if r.get("ended", 0) > entry.get("t", 0)]
     if len(after) < horizon:
         return None
-    before = entry.get("best_before")
-    values = [view.own_value(r) for r in after[:horizon]]
-    top = max(values)
-    gain = 0.0 if before is None else max(0.0, top - view.sign * float(before)) / view.noise
-    expected = (entry.get("expects") or {}).get("gain")
-    return {"designs": horizon, "gain": round(gain, 2), "expected": expected,
-            "raised_the_best": bool(before is not None and top > view.sign * float(before) + view.noise)}
+    before = ref.get("score", entry.get("best_before"))
+    noise = ref.get("noise", view.noise)
+    end = after[horizon - 1]
+    if ref:
+        # Replay the leaderboard at the cutoff. Rechecks affect candidate means but
+        # never consume forecast slots. Later scores must not leak into this window.
+        cutoff = (end.get("ended") or 0, order(end))
+        top = view.subset(lambda r: (r.get("ended") or 0, order(r)) <= cutoff).best()["value"]
+    else:
+        top = max(view.full_value(r) for r in after[:horizon])
+    gain = 0.0 if before is None else max(0.0, top - view.sign * float(before)) / noise
+    return {"designs": horizon, "gain": round(gain, 2), "expected": expects.get("gain"),
+            "raised_the_best": bool(before is not None and top > view.sign * float(before) + noise),
+            "basis": "forecast" if ref else "decision", "through": end["id"]}
 
 
 STEPS = ("variation.proposals_per_slot", "harness.coordinator", "harness.analyst_every", "strategist.every",

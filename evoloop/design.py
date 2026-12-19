@@ -17,12 +17,12 @@ import os
 import re
 import random
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import approaches, jobs, space, tpe
 from .agents import AgentError, Agents
 from .schedule import phase_at, fraction_used
-from .store import ENDED, Store, View, order, read_json, write_json
+from .store import ENDED, Store, View, finite_number, order, read_json, write_json
 
 CHECK_FAILURES_SHOWN = 5     # quick-check errors a writer is shown, one per distinct error
 
@@ -67,6 +67,9 @@ class Designer:
         self.table = space.table(self.base)
         self.rng = random.Random(seed)
         self._text: Dict[str, str] = {}
+        # An embedding application can check the candidate using its own trusted
+        # parser before it consumes a job. A refusal follows normal not_run accounting.
+        self.proposal_check: Optional[Callable[[Dict[str, str], View], Optional[str]]] = None
 
     # --- stored designs --------------------------------------------------------------------------
     def blocks(self, candidate: str) -> Dict[str, str]:
@@ -171,6 +174,9 @@ class Designer:
         request["by_code"] = by_code
         if not by_code:
             request["context"] = self.context(request, view, settings, parents)
+            # Freeze the reference actually visible to the writer before other workers finish.
+            shown = request["context"]["parents"] or request["context"]["leaderboard"]
+            request["forecast_reference"] = ({k: shown[0][k] for k in ("candidate", "score")} if shown else None)
         return request
 
     def cross_kind(self, request: Dict[str, Any], view: View, settings: Dict[str, Any], parents: List[str]) -> Optional[str]:
@@ -195,7 +201,7 @@ class Designer:
             if run["history"].get("lineage") != lineage or parent not in view.runs \
                     or run.get("purpose", "search") not in ("search", "trial"):   # a re-check is not a change
                 continue
-            after, before = view.own_value(run), view.own_value(view.runs[parent])
+            after, before = view.full_value(run), view.full_value(view.runs[parent])
             if after is None or before is None or after - before <= view.noise:
                 continue
             if best is None or after - before > best[0]:
@@ -207,8 +213,10 @@ class Designer:
 
     def summary(self, view: View, candidate: str) -> Dict[str, Any]:
         run = view.run_of(candidate)
-        perf = run.get("performance") or {}
-        return {"candidate": candidate, "lineage": run["history"].get("lineage"), "family": view.cands[candidate]["family"],
+        evaluation = view.evaluation_of(candidate)
+        perf = evaluation.get("performance") or {}
+        return {"candidate": candidate, "run": evaluation.get("id"),
+                "lineage": run["history"].get("lineage"), "family": view.cands[candidate]["family"],
                 "score": view.display(view.cands[candidate]["value"]), "move": run["history"].get("move"),
                 "change": run["history"].get("change_summary"), "valid": perf.get("valid")}
 
@@ -356,6 +364,7 @@ class Designer:
                 request["proposals"] = [p for p in output.get("proposals") or [] if isinstance(p, dict)]
         except AgentError as exc:
             request["refuse"] = str(exc)
+            request["call"] = exc.call_id
             request["agents_unavailable"] = type(exc).__name__ == "AgentsUnavailable"
         request.pop("context", None)
         return request
@@ -455,12 +464,14 @@ class Designer:
                 fault = "an exact copy of %s" % existing[self.keys(blocks, settings)["candidate"]]
             if fault is None and not changed:
                 fault = "no block was returned"
+            if not fault and self.proposal_check and (request.get("purpose") or "search") in ("search", "trial"):
+                fault = self.proposal_check(blocks, view)
             if fault:
                 reasons.append("%s: %s" % (proposal.get("name") or "proposal", fault))
                 continue
             gain = proposal.get("expected_gain") if isinstance(proposal.get("expected_gain"), dict) else {}
             forecast = None
-            if isinstance(gain.get("gain"), (int, float)) and isinstance(gain.get("probability_better"), (int, float)):
+            if finite_number(gain.get("gain")) and finite_number(gain.get("probability_better")):
                 forecast = {"gain": float(gain["gain"]), "probability_better": min(1.0, max(0.0, float(gain["probability_better"])))}
             distance = self.distance(view, blocks, settings)
             # The choice among several proposals: the forecast, plus up to three noise floors for a design
@@ -477,7 +488,9 @@ class Designer:
         mode, move = request["mode"], request["move"]
         models = {m.get("key"): m["id"] for m in view.models.values()}
         recipes = {r.get("key"): r["id"] for r in view.recipes.values()}
-        candidate = "C%d" % (len({r.get("candidate") for r in view.runs.values()}) + 1)
+        # Refusals have no candidate. A legacy run may already have numbering gaps.
+        ids = [cid for cid in view.cands if cid.startswith("C") and cid[1:].isdigit()]
+        candidate = "C%d" % (max((int(cid[1:]) for cid in ids), default=0) + 1)
         parent_model = view.cands[parents[0]]["model"] if parents else None
         family = proposal.get("family") if isinstance(proposal.get("family"), str) and proposal.get("family") else (
             view.cands[parents[0]]["family"] if parents else "unlabelled")
@@ -511,11 +524,12 @@ class Designer:
         write_json(os.path.join(self.run_dir, "candidates", candidate, "blocks.json"), blocks)
         history = {"lineage": lineage, "lineage_parents": lineage_parents, "mode": mode, "move": move,
                    "phase": request.get("phase"), "island": request.get("island"), "migrant": bool(request.get("migrant")),
-                   "parent": view.run_of(parents[0])["id"] if parents else None,
-                   "second_parent": {"run": view.run_of(parents[1])["id"]} if len(parents) > 1 else None,
+                   "parent": (view.evaluation_of(parents[0]) or view.run_of(parents[0]))["id"] if parents else None,
+                   "second_parent": {"run": (view.evaluation_of(parents[1]) or view.run_of(parents[1]))["id"]} if len(parents) > 1 else None,
                    "hypothesis": proposal.get("hypothesis"), "predicted_effect": proposal.get("predicted_effect"),
                    "change_summary": proposal.get("change_summary"), "parts_from": proposal.get("parts_from"),
-                   "forecast": forecast, "why_this_slot": request.get("why"), "step": request.get("step"),
+                   "forecast": forecast, "forecast_reference": request.get("forecast_reference"),
+                   "why_this_slot": request.get("why"), "step": request.get("step"),
                    "forced_by": request.get("forced_by"), "approach": request.get("approach"),
                    "edits": len(proposal.get("edits") or []) if isinstance(proposal.get("edits"), list) else 0,
                    "call": request.get("call"), "distance": distance, "proposals_weighed": len(request.get("proposals") or []),

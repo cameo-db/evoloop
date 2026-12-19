@@ -11,6 +11,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..store import finite_number
 from .quota import QUOTA_PATTERN, QUOTA_RETRY_SECONDS, quota_reset_time  # noqa: F401
 
 log = logging.getLogger("evoloop")
@@ -63,7 +64,11 @@ def validate(value: Any, schema: Dict[str, Any], path: str = "$") -> List[str]:
             if key in value:
                 errors.extend(validate(value[key], sub, "%s.%s" % (path, key)))
         extra = schema.get("additionalProperties")
-        if isinstance(extra, dict):
+        if extra is False:
+            for key in value:
+                if key not in schema.get("properties", {}):
+                    errors.append("%s: unexpected key %r" % (path, key))
+        elif isinstance(extra, dict):
             for key, item in value.items():
                 if key not in schema.get("properties", {}):
                     errors.extend(validate(item, extra, "%s.%s" % (path, key)))
@@ -82,9 +87,9 @@ def _is_type(value: Any, kind: str) -> bool:
     if kind == "null":
         return value is None
     if kind == "number":
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        return finite_number(value)
     if kind == "integer":
-        return isinstance(value, int) and not isinstance(value, bool)
+        return isinstance(value, int) and finite_number(value)
     return isinstance(value, _TYPES[kind])
 
 
@@ -140,6 +145,12 @@ class ModelClient:
                         "queued go on; a refused call is not charged to budget.model_calls",
                         time.strftime("%Y-%m-%d %H:%M", time.localtime(self.paused_until)), str(exc)[:200])
 
+    def _check_pause(self) -> None:
+        if self.paused_until > time.time():
+            raise QuotaExhausted("agent calls are paused until %s: %s" % (
+                time.strftime("%Y-%m-%d %H:%M", time.localtime(self.paused_until)), self.pause_reason[:200]),
+                self.paused_until)
+
     def complete(self, role: str, system: str, user: str, schema: Dict[str, Any],
                  context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         return self.complete_with_usage(role, system, user, schema, context)[0]
@@ -147,20 +158,21 @@ class ModelClient:
     def complete_with_usage(self, role: str, system: str, user: str, schema: Dict[str, Any],
                             context: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """One model call turned into a JSON object. `context` is the structured form of `user`;
-        only the stub backend reads it."""
-        with self._lock:
-            if self.paused_until > time.time():
-                raise QuotaExhausted("agent calls are paused until %s: %s" % (
-                    time.strftime("%Y-%m-%d %H:%M", time.localtime(self.paused_until)), self.pause_reason[:200]),
-                    self.paused_until)
-            if self.exhausted():
-                raise BudgetExceeded("budget.model_calls (%s) reached" % self.max_calls)
-            self.calls_used += 1
+        the stub and Codex CLI backends read it."""
         attempt = 0
         with self._slots:
+            # Waiters must see a refusal from a call that previously held this slot.
+            with self._lock:
+                self._check_pause()
+                if self.exhausted():
+                    raise BudgetExceeded("budget.model_calls (%s) reached" % self.max_calls)
+                self.calls_used += 1
             started = time.time()
             while True:
                 try:
+                    if attempt:
+                        with self._lock:
+                            self._check_pause()
                     reply, usage = self.backend.call(role, system, user, schema, context)
                     break
                 except QuotaExhausted as exc:   # refused by the account's limit: not charged, and pause
@@ -222,10 +234,13 @@ def make_client(cfg: Any, calls_used: int = 0) -> ModelClient:
     if backend_name == "stub":
         path = cfg.model.stub_module
         if not path:
-            from .generic_stub import GenericStub
-            backend: Any = StubBackend(None, module=GenericStub(cfg))   # a dry run on any project
+            from ..stub import GenericStub
+            backend: Any = StubBackend(None, module=GenericStub())   # a dry run on any project
         else:
             backend = StubBackend(path if os.path.isabs(path) else os.path.join(cfg.project_dir, path))
+    elif backend_name == "codex_cli":
+        from .codex_cli import CodexCLIBackend
+        backend = CodexCLIBackend(cfg)
     elif backend_name == "anthropic_api":
         from .anthropic_api import AnthropicBackend
         backend = AnthropicBackend(cfg)

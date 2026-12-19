@@ -17,7 +17,7 @@ from __future__ import annotations
 import random
 from typing import Any, Dict, List, Optional
 
-from ..store import View, pearson
+from ..store import View, finite_number, pearson
 
 Request = Dict[str, Any]
 
@@ -39,14 +39,14 @@ def tied(view: View, candidates: List[str], margin: float, rng: random.Random) -
 
 
 def signature(view: View, candidate: str) -> Optional[List[float]]:
-    sig = (view.run_of(candidate).get("performance") or {}).get("signature")
-    return sig if isinstance(sig, list) and len(sig) >= 3 else None
+    sig = (view.evaluation_of(candidate).get("performance") or {}).get("signature")
+    return sig if isinstance(sig, list) and len(sig) >= 3 and all(map(finite_number, sig)) else None
 
 
 def measure(view: View, candidate: str, name: Optional[str]) -> Optional[float]:
     """A figure of a design beside its score: `parameters`, `examples_per_s`, `training_minutes`, or a metric the
     runs report."""
-    perf = view.run_of(candidate).get("performance") or {}
+    perf = view.evaluation_of(candidate).get("performance") or {}
     if name == "parameters":
         value = perf.get("parameters")
     elif name == "examples_per_s":
@@ -55,7 +55,7 @@ def measure(view: View, candidate: str, name: Optional[str]) -> Optional[float]:
         value = perf.get("training_minutes")
     else:
         value = (perf.get("valid") or {}).get(name)
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    return float(value) if finite_number(value) else None
 
 
 def behaviour_groups(view: View, settings: Dict[str, Any]) -> Dict[str, Optional[int]]:
@@ -109,8 +109,8 @@ def specialist(view: View, pool: List[str], settings: Dict[str, Any], rng: rando
     name = rng.choice(sorted(metrics))
     sign = -1.0 if metrics[name] == "minimize" else 1.0
     have = [(sign * float(v), c) for c in pool
-            for v in [((view.run_of(c).get("performance") or {}).get("valid") or {}).get(name)]
-            if isinstance(v, (int, float))]
+            for v in [((view.evaluation_of(c).get("performance") or {}).get("valid") or {}).get(name)]
+            if finite_number(v)]
     return max(have)[1] if have else None
 
 
@@ -147,12 +147,12 @@ def step_size(view: View, lineage: Dict[str, Any], settings: Dict[str, Any]) -> 
     recent = []
     for rid in lineage["runs"]:
         run = view.runs[rid]
-        if run["history"].get("mode") != "local" or view.own_value(run) is None:
+        if run["history"].get("mode") != "local" or view.full_value(run) is None:
             continue
         parent = run["history"].get("parent")
-        before = view.own_value(view.runs[parent]) if parent in view.runs else None
+        before = view.full_value(view.runs[parent]) if parent in view.runs else None
         if before is not None:
-            recent.append(view.own_value(run) - before > view.noise)
+            recent.append(view.full_value(run) - before > view.noise)
     recent = recent[-5:]
     if len(recent) < 4:
         return "normal"

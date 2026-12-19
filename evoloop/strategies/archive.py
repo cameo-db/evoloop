@@ -11,14 +11,14 @@ import math
 import random
 from typing import Any, Dict, List, Tuple
 
-from ..store import View
+from ..store import View, finite_number
 from . import Request, behaviour_groups, complement, inspirations, rank_draw, specialist
 
 
 def size_bin(view: View, candidate: str) -> int:
     run = view.run_of(candidate)
-    params = (run.get("performance") or {}).get("parameters")
-    if isinstance(params, (int, float)) and params > 0:
+    params = (view.evaluation_of(candidate).get("performance") or {}).get("parameters")
+    if finite_number(params) and params > 0:
         return int(math.log(params, 4))
     count = len(run.get("settings") or {})   # no parameter count reported: a coarse stand-in
     return -1 - count
@@ -41,8 +41,8 @@ def cell_of(view: View, candidate: str, settings: Dict[str, Any]) -> Tuple[Any, 
 
 
 def _metric(view: View, candidate: str, name: str) -> Any:
-    value = ((view.run_of(candidate).get("performance") or {}).get("valid") or {}).get(name)
-    return value if isinstance(value, (int, float)) else None
+    value = ((view.evaluation_of(candidate).get("performance") or {}).get("valid") or {}).get(name)
+    return value if finite_number(value) else None
 
 
 def cells(view: View, settings: Dict[str, Any]) -> Dict[Tuple[Any, ...], Dict[str, Any]]:

@@ -90,8 +90,9 @@ search, watches it, and turns your feedback into changes to the running search.
 
 Any coding agent that can read files and run commands can do the setup. Codex reads `AGENTS.md` by
 itself, Claude Code and Gemini are pointed to it by `CLAUDE.md` and `GEMINI.md`, and any other agent
-can be told to read it. The agents inside a search are separate from the coding agent you talk to: in
-this version they run on Anthropic models only, and need an Anthropic API key or a Claude Code login.
+can be told to read it. For the agents inside the search, choose the Anthropic API, Claude Code,
+or [Codex CLI](docs/models.md#codex-cli). Codex supports the writer, analyst and a limited strategist
+with a cap on calls. The stub backend runs offline.
 [Which coding agent](https://evoloop.readthedocs.io/en/latest/get-started/#which-coding-agent)
 
 You also need a workstation or a Slurm cluster to run on. Install from this repository; the package

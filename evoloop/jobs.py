@@ -25,7 +25,7 @@ import sys
 import time
 from typing import Any, Dict, List, Optional
 
-from .store import read_json, write_json
+from .store import finite_number, read_json, write_json
 
 MACHINE_EXIT = 75            # EX_TEMPFAIL: the adapter says the machine failed
 CHECK_EXIT = 97              # the quick check failed and the design was not trained
@@ -150,7 +150,6 @@ class Local:
             pass
 
     def submit(self, run: Dict[str, Any], workdir: str, env: Dict[str, str], settings: Dict[str, Any]) -> Dict[str, Any]:
-        log = open(os.path.join(env["EVO_OUT_DIR"], "job.log"), "ab")
         # The controller's own Python comes first on the path, so `python` in the run command is the one in use.
         # Inside a block on a cluster the job script has activated the training environment: that one stands.
         path = (os.path.dirname(sys.executable) + os.pathsep if self.own_python else "") + os.environ.get("PATH", "")
@@ -159,8 +158,14 @@ class Local:
         gpus = self.take_gpus(run["id"], int(settings["compute"].get("gpus_per_job") or 0))
         if gpus:      # each job sees its own GPU: without this every job on the machine would train on the first one
             env["CUDA_VISIBLE_DEVICES"] = ",".join(gpus)
-        self.procs[run["id"]] = subprocess.Popen(["bash", "-c", command(settings)], cwd=workdir, env=clean_env(env),
-                                                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            with open(os.path.join(env["EVO_OUT_DIR"], "job.log"), "ab") as log:
+                self.procs[run["id"]] = subprocess.Popen(
+                    ["bash", "-c", command(settings)], cwd=workdir, env=clean_env(env),
+                    stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        except OSError:
+            self.held.pop(run["id"], None)
+            raise
         return {"backend": "local", "pid": self.procs[run["id"]].pid, "started": time.time(), "gpus": gpus or None}
 
     def state(self, run: Dict[str, Any]) -> Dict[str, Any]:
@@ -378,7 +383,7 @@ def read_progress(out_dir: str, every: bool = False) -> List[Dict[str, Any]]:
                     row = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(row, dict) and (every or (isinstance(row.get("metric"), (int, float)) and "step" in row)):
+                if isinstance(row, dict) and (every or (finite_number(row.get("metric")) and finite_number(row.get("step")))):
                     rows.append(row)
     except OSError:
         pass

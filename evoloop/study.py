@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from . import space
 from .agents import spend
-from .store import ENDED, View, write_json
+from .store import ENDED, View, finite_number, write_json
 
 NOT = "not_reported"
 FORMAT_VERSION = "0.4"
@@ -71,10 +71,10 @@ def build(controller: Any, view: View) -> Dict[str, Any]:
                        "metrics": tracked(s) or NOT},
         "environment": captured.get("environment") or NOT,
         "search": {"method": method, "budget": {"evaluations": s["budget"]["evaluations"], "spent": controller.spent(view),
-                                                 "agent_dollars": round(sum(r["dollars"] for r in spend(store).values()), 4)},
+                                                 "agent_dollars": NOT if s["agents"]["backend"] == "codex_cli" else round(sum(r["dollars"] for r in spend(store).values()), 4)},
                    "lineages": [{"id": l["id"], "name": l["id"], "family": or_not(l["family"]), "parents": l["parents"]}
                                 for l in lineages.values()]},
-        "conclusions": {"best_run": view.run_of(best["id"])["id"] if best else NOT,
+        "conclusions": {"best_run": view.evaluation_of(best["id"])["id"] if best else NOT,
                         "findings": [l["statement"] for l in store.read("knowledge") if l.get("status") == "supported"],
                         "open_questions": [q["question"] for q in store.read("questions") if q.get("status") == "open"]},
     }
@@ -204,7 +204,7 @@ def ranked(study: Dict[str, Any]) -> List[Dict[str, Any]]:
     for run in study["runs"]:
         perf = run.get("performance") or {}
         score = perf.get("score")
-        if perf.get("status") != "done" or not isinstance(score, (int, float)):
+        if perf.get("status") != "done" or not finite_number(score):
             continue
         held = best.get(run.get("model"))
         if held is None or (score < held["score"] if lower else score > held["score"]):

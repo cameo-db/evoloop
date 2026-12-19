@@ -17,12 +17,12 @@ import math
 from typing import Any, Dict, List, Optional
 
 from .form import MODES
-from .store import View
+from .store import SEARCH_PURPOSES, View
 
 
 def fraction_used(view: View, settings: Dict[str, Any]) -> float:
     total = float(settings["budget"]["evaluations"] or 0)
-    return min(1.0, view.charged() / total) if total > 0 else 0.0
+    return min(1.0, view.spent(settings) / total) if total > 0 else 0.0
 
 
 def phase_at(settings: Dict[str, Any], fraction: float) -> Dict[str, Any]:
@@ -35,29 +35,27 @@ def phase_at(settings: Dict[str, Any], fraction: float) -> Dict[str, Any]:
 
 def credit(view: View, founder_share: float = 0.5) -> Dict[str, Dict[str, float]]:
     """What each mode has returned: runs, and the gain in the best score it is credited with, in noise
-    floors. When a run raises the best, half the gain goes to the run's own mode and half to the mode
+    floors. When a run raises the best, part goes to the run's mode and founder_share goes to the mode
     of the slot that founded its lineage. Without that, a new design is never credited for what was
     later built on it, and the figures always say "do more local"."""
     out = {mode: {"runs": 0.0, "gain": 0.0, "raised": 0.0} for mode in MODES}
-    founders = {lid: lin["founded_by"] for lid, lin in view.lineages().items()}
-    best: Optional[float] = None
-    for run in view.search_runs():
+    # A baseline is stored with mode "new" for construction, but it never took an exploration slot.
+    founders = {lid: lin["founded_by"] for lid, lin in view.lineages().items()
+                if view.runs[lin["founder"]].get("purpose", "search") in SEARCH_PURPOSES}
+    gains = view.gains()
+    for rid, delta in gains.items():
+        run = view.runs[rid]
         mode = run["history"].get("mode")
-        value = view.own_value(run)
-        if mode not in out or value is None:
+        if mode not in out or run.get("purpose", "search") not in SEARCH_PURPOSES:
             continue
         out[mode]["runs"] += 1
-        if best is None:
-            best = value
-            continue
-        gain = (value - best) / view.noise
-        if gain > 1.0:
+        if delta > 0:
+            gain = delta / view.noise
             founder = founders.get(run["history"].get("lineage"))
             founder = founder if founder in out else mode
             out[mode]["gain"] += gain * (1 - founder_share)
             out[founder]["gain"] += gain * founder_share
             out[mode]["raised"] += 1
-            best = value
     return out
 
 

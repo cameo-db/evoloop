@@ -3,6 +3,33 @@
 Which model the agents run on, and how hard it reasons, are settings with defaults. You can change
 them when you set a search up and while it runs, for every role at once or role by role.
 
+## Codex CLI
+
+To use an authenticated `codex` executable on the controller's path, add these settings to the brief.
+
+```yaml
+agents:
+  backend: codex_cli
+budget:
+  model_calls: 20
+```
+
+Choose a positive call limit for the whole search. The CLI reports token counts without a dollar
+price, so leave `budget.model_dollars` unset. Failed responses count toward the limit. An account
+quota refusal pauses calls and releases the reservation. To select a model, set
+`agents.default_model` to its CLI name. The default `codex-default` leaves model selection to the CLI.
+
+The writer can propose full replacements for one or more blocks. The analyst can record lessons
+and the strategist can keep the course or suggest a direction. Use harnessed or guided autonomy.
+The controller schedules work in code and disables scheduled reviews and fallback models by default.
+Agent coordination, assessor reviews, translation of free-form steering commands and diff edits
+are unavailable with this backend. You can still steer a run with explicit settings and notes.
+
+Each call runs `codex exec` in an ephemeral, read-only session with a JSON output schema.
+The prompt includes project context and can contain source code, results and notes.
+The evaluator runs generated code separately under the configured job runner. Use an isolated
+evaluation environment for untrusted code.
+
 ## Defaults
 
 | Setting | Default | Meaning |
@@ -124,15 +151,14 @@ to trust it.
 
 ## Backends
 
-The agents inside a search run on Anthropic models, through one of two backends. This is independent of
-the [coding agent](get-started.md#which-coding-agent) you set the search up with: a search set up from
-Codex or Gemini still calls Anthropic models for its writer, analyst and strategist. A backend for
-another provider is a class with `call` in `evoloop/model/`: [Extending evoloop](extending.md).
+Choose the search backend independently of the [coding agent](get-started.md#which-coding-agent)
+you use for setup. [Extending evoloop](extending.md) explains how to add another provider.
 
 | `agents.backend` | Model and effort are sent as | Cost comes from |
 |---|---|---|
 | `anthropic_api` | the Messages API's `model`, and `output_config.effort` | tokens in the reply, times your price or the list's |
 | `claude_code` | `claude --print --model ... --effort ...` | the cost the command reports |
+| `codex_cli` | `codex exec` with structured output | [call count only](#codex-cli) |
 | `stub` | not used | nothing: no model call is made |
 
 With `agents.fallbacks: default`, on the models where the API offers it, a request the model declines

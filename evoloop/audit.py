@@ -28,8 +28,14 @@ def spearman(pairs: List[Any]) -> Optional[float]:
     def ranks(values: List[float]) -> List[float]:
         order = sorted(range(len(values)), key=lambda i: values[i])
         out = [0.0] * len(values)
-        for rank, index in enumerate(order):
-            out[index] = float(rank)
+        start = 0
+        while start < len(order):
+            end = start + 1
+            while end < len(order) and values[order[end]] == values[order[start]]:
+                end += 1
+            for i in range(start, end):
+                out[order[i]] = (start + end - 1) / 2.0
+            start = end
         return out
     a, b = ranks([p[0] for p in pairs]), ranks([p[1] for p in pairs])
     n = len(pairs)
@@ -43,13 +49,18 @@ def forecasts(view: View) -> List[Dict[str, Any]]:
     rows = []
     for run in view.search_runs():
         forecast = run["history"].get("forecast")
-        value = view.own_value(run)
+        value = view.full_value(run)
         if not forecast or value is None:
             continue
         parent = run["history"].get("parent")
-        reference = view.own_value(view.runs[parent]) if parent in view.runs else None
-        if reference is None:
-            earlier = [view.own_value(r) for r in view.search_runs() if r["id"] != run["id"] and view.own_value(r) is not None
+        reference = view.full_value(view.runs[parent]) if parent in view.runs else None
+        if "forecast_reference" in run["history"]:
+            shown = run["history"]["forecast_reference"]
+            if not shown or shown.get("score") is None:
+                continue
+            reference = view.sign * float(shown["score"])
+        elif reference is None:
+            earlier = [view.full_value(r) for r in view.runs.values() if r["id"] != run["id"] and view.full_value(r) is not None
                        and r.get("ended", 0) <= run.get("t", 0)]
             reference = max(earlier) if earlier else None
         if reference is None:
@@ -60,7 +71,7 @@ def forecasts(view: View) -> List[Dict[str, Any]]:
     return rows
 
 
-def scorecard(store: Store, view: View) -> Dict[str, Any]:
+def scorecard(store: Store, view: View, founder_share: float = 0.5) -> Dict[str, Any]:
     card: Dict[str, Any] = {"spend": spend(store)}
     rows = forecasts(view)
     if rows:
@@ -75,22 +86,21 @@ def scorecard(store: Store, view: View) -> Dict[str, Any]:
             "beat_reference_by_a_noise_floor": "%d of %d" % (len(better), len(rows)),
             "mean_stated_probability": round(sum(r["stated_probability"] for r in rows) / len(rows), 2)}
     by_move: Dict[str, Dict[str, Any]] = {}
-    best = None
+    gains = view.gains()
     for run in view.search_runs():
         move = run["history"].get("move") or "?"
         row = by_move.setdefault(move, {"runs": 0, "scored": 0, "failed": 0, "raised_the_best": 0})
         row["runs"] += 1
-        value = view.own_value(run)
+        value = view.full_value(run)
         status = run["performance"].get("status")
         row["failed"] += 1 if status in ("failed", "invalid") else 0
         if value is None:
             continue
         row["scored"] += 1
-        if best is not None and value > best + view.noise:
+        if gains.get(run["id"]):
             row["raised_the_best"] += 1
-        best = value if best is None else max(best, value)
     card["by_move"] = by_move
-    card["by_mode"] = {mode: {k: round(v, 2) for k, v in row.items()} for mode, row in credit(view).items()}
+    card["by_mode"] = {mode: {k: round(v, 2) for k, v in row.items()} for mode, row in credit(view, founder_share).items()}
     chosen = [r["history"]["coordinator"] for r in view.runs.values() if r["history"].get("coordinator")]
     if chosen:
         card["coordinator"] = {"choices": len(chosen),
@@ -159,12 +169,23 @@ def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: D
         output = agents.call("analyst", context, about="results %d to %d" % (since, since + len(runs)))
     except AgentError:
         return False
+    # A candidate ID is not a run ID. A refused proposal, a refit or a
+    # recheck makes those sequences diverge. Only cite results actually shown.
+    visible = {item["run"] for key in ("results", "leaderboard") for item in context[key] if item.get("run")}
     for lesson in output.get("lessons") or []:
         if isinstance(lesson, dict) and lesson.get("statement"):
-            evidence = [e for e in lesson.get("evidence") or [] if e in view.runs]
-            lineages = {view.runs[e]["history"].get("lineage") for e in evidence}
-            # Code keeps the gate: a lesson counts as supported only with evidence from two lineages.
-            status = "supported" if lesson.get("status") == "supported" and len(lineages) >= 2 else "tentative"
+            cited = lesson.get("evidence")
+            if not isinstance(cited, list):
+                continue
+            evidence = [e for e in cited if isinstance(e, str) and e in visible and e in view.runs]
+            if not evidence:  # Preserve the raw reply, but do not teach an ungrounded claim.
+                continue
+            # A shared baseline, failed job or older protocol cannot count as replication.
+            lineages = {r["history"].get("lineage") for r in (view.runs[e] for e in evidence)
+                        if r.get("purpose", "search") in ("search", "trial") and view.full_value(r) is not None}
+            lineages.discard(None)
+            supported = lesson.get("status") == "supported" and len(lineages) >= 2 and len(evidence) == len(cited)
+            status = "supported" if supported else "tentative"
             store.append("knowledge", {"id": "K%d" % (len(store.read("knowledge")) + 1), "statement": str(lesson["statement"])[:600],
                                        "status": status, "evidence": evidence, "call": output.get("_call")})
     if output.get("new_approach"):
@@ -182,7 +203,7 @@ def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: D
 
 def review(store: Store, agents: Agents, view: View, settings: Dict[str, Any], why: str, only: Any = None) -> None:
     """The assessor's review of each role, written for the person. `only` names the roles the person asked for."""
-    card = scorecard(store, view)
+    card = scorecard(store, view, float(settings["schedule"]["founder_credit"]))
     calls = store.read("calls")
     wanted = only if isinstance(only, list) and only else settings["audit"]["review_roles"]
     roles = sorted({c["role"] for c in calls if c.get("role") not in ("assessor", "translator")})

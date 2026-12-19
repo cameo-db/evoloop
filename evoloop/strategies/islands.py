@@ -38,13 +38,13 @@ class Islands:
         if every <= 0 or self.count < 2:
             return start
         done = sorted((r for r in view.runs.values() if r.get("purpose") != "baseline" and r.get("ended")
-                       and view.own_value(r) is not None), key=lambda r: (r["ended"], r["id"]))
+                       and view.full_value(r) is not None), key=lambda r: (r["ended"], r["id"]))
         for k in range(every, len(done) + 1, every):
             best: Dict[int, float] = {}
             for run in done[:k]:
                 island = self.island_of(run)
                 if island in start and float(run.get("designed") or 0.0) > start[island]:
-                    best[island] = max(best.get(island, NEVER), view.own_value(run))
+                    best[island] = max(best.get(island, NEVER), view.full_value(run))
             # Only an island that has results can be reset, and one with results is always kept.
             weakest = sorted(best, key=lambda i: (best[i], -i))[:min(self.count // 2, len(best) - 1)]
             for island in weakest:
@@ -80,7 +80,7 @@ class Islands:
         start = self.began(view, settings)
         sub = self.sub(view, island, start)
         every = int(settings["strategy"]["migrate_every"])
-        scored_here = sum(1 for r in sub.runs.values() if sub.own_value(r) is not None and self.island_of(r) == island)
+        scored_here = sum(1 for r in sub.runs.values() if sub.full_value(r) is not None and self.island_of(r) == island)
         migrations = sum(1 for r in sub.runs.values() if r["history"].get("migrant") and self.island_of(r) == island) \
             + sum(1 for d in making if d.get("migrant") and int(d.get("island") or 0) == island)
         settings = dict(settings, _designing=[d for d in making if int(d.get("island") or 0) == island])

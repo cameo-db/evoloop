@@ -251,6 +251,8 @@ def lines(brief: Dict[str, Any], folder: Optional[str] = None) -> List[str]:
         return []
     if settings["agents"]["backend"] == "stub":
         return ["", "What the agents will cost: nothing. The backend is the stub, which makes no model call."]
+    if settings["agents"]["backend"] == "codex_cli":
+        return ["", "Codex CLI uses the signed-in account. Usage is limited by call count. Dollar cost is unavailable."]
     now = estimate(settings, folder)
     out = ["", "What the agents will cost (an estimate, for %s designs):" % settings["budget"]["evaluations"]]
     picks = chosen(settings)

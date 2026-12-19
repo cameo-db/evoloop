@@ -289,14 +289,17 @@ class Queue(jobs.Local):
 
 
 def test_a_design_overtaken_while_it_waits_is_replaced_in_its_job(tmp_path):
-    folder = search(tmp_path, budget__evaluations=5, evaluation__allowance=150, compute__gpus=2, audit__reviews="none")
-    controller = Controller(folder, "t", poll=0.2, backend=Queue(room=1))
+    folder = search(tmp_path, budget__evaluations=5, evaluation__allowance=150, compute__gpus=2, audit__reviews="none",
+                    baseline__mode="skip")
+    # Keep the queue full until the controller has actually observed a waiting design.
+    controller = Controller(folder, "t", poll=0.2, backend=Queue(room=0))
     seen = {}
 
     def once(run, view):      # the first design found waiting is said to be overtaken
         if seen:
             return None
         seen.update(run=run["id"], seat=run["job"]["seat"])
+        controller.backend.room = 1
         return "C0 was beaten"
     controller.superseded = once
     reason = controller.run(max_seconds=240)

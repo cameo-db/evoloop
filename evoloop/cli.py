@@ -380,12 +380,18 @@ def cmd_estimate(args: Any) -> int:
     controller.pool.shutdown(wait=False)
     view, settings = controller.view(), controller.settings
     seen = estimate.measured(controller.store)
-    left = max(0.0, float(settings["budget"]["evaluations"] or 0) - view.charged())
+    left = max(0.0, float(settings["budget"]["evaluations"] or 0) - view.spent(settings))
     rest = estimate.estimate(dict(settings, budget=dict(settings["budget"], evaluations=left)), folder, seen)
-    out("Spent so far: $%.2f over %d calls, %s of %s designs." % (controller.agents.dollars, controller.agents.count,
-                                                                 format(view.charged(), "g"), settings["budget"]["evaluations"]))
+    codex = settings["agents"]["backend"] == "codex_cli"
+    cost = "Dollar cost unavailable" if codex else "Spent so far: $%.2f" % controller.agents.dollars
+    out("%s over %d calls, %s of %s evaluations." % (cost, controller.agents.count,
+                                                     format(view.spent(settings), "g"), settings["budget"]["evaluations"]))
     for role, row in sorted(seen.items()):
-        out("  %-12s %d calls, $%.4f a call" % (role, row["calls"], row["dollars_per_call"]))
+        price = "unknown cost" if codex else "$%.4f a call" % row["dollars_per_call"]
+        out("  %-12s %d calls, %s" % (role, row["calls"], price))
+    if codex:
+        out("Remaining Codex calls: %d" % max(0, (settings["budget"]["model_calls"] or 0) - controller.agents.count))
+        return 0
     out("For the %s designs still to come:" % format(left, "g"))
     for role, row in rest["roles"].items():
         out("  %-12s %s calls, %s  [%s]" % (role, estimate.span(row["calls"]), estimate.span(row["dollars"], "$", 2), row["from"]))
@@ -603,7 +609,8 @@ def cmd_status(args: Any) -> int:
     out("  Ended without a score: %d failed, %d invalid or rejected, %d refused before running." % (
         runs.get("failed", 0), runs.get("invalid", 0), runs.get("not_run", 0)))
     spend = snap.get("spend") or {}
-    line = "  Agents: $%.2f over %d calls" % (agents["dollars"], agents["calls"])
+    line = ("  Codex calls used %s of %s. Dollar cost unavailable" % (agents["calls"], agents.get("cap_calls"))
+            if agents["dollars"] is None else "  Agents: $%.2f over %d calls" % (agents["dollars"], agents["calls"]))
     if agents.get("cap_dollars") is not None:
         line += " of a cap of $%.2f" % float(agents["cap_dollars"])
     if spend.get("projected") is not None:
@@ -612,7 +619,8 @@ def cmd_status(args: Any) -> int:
     kind = snap["strategy"]
     out("  Search: %s, %s strategy, %s harness. Mix now: %s." % (kind["run_type"], kind["mechanism"], kind["harness"], ", ".join(
         "%s %d%%" % (m, round(100 * s)) for m, s in snap["shares_now"].items() if s > 0)))
-    if agents.get("blocked"):
+    # Older snapshots also recorded exhausted call caps after successful completion.
+    if agents.get("blocked") and (not snap.get("ended") or str(snap["ended"]).startswith(("paused", "interrupted"))):
         out("  HELD UP: %s" % agents["blocked"])
     if snap.get("decisions_waiting"):
         out("  Waiting for your yes or no: %s (see `evoloop report`)." % ", ".join(snap["decisions_waiting"]))
@@ -880,7 +888,7 @@ def cmd_reference(args: Any) -> int:
         brief = (read_json(os.path.join(source, "run.json"), {}) or {}).get("brief") or {}
         old = View.load(theirs, form.resolve(brief, theirs.merged_list("ledger"))[0])
         for cand in old.scored()[:args.top]:
-            perf = old.run_of(cand["id"])["performance"]
+            perf = old.evaluation_of(cand["id"])["performance"]
             rows.append({"label": "%s %s" % (os.path.basename(source), cand["id"]), "score": old.display(cand["value"]),
                          "valid": perf.get("valid"), "test": perf.get("test"), "parameters": perf.get("parameters"),
                          "note": cand["family"], "source": source})

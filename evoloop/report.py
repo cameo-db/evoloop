@@ -17,7 +17,7 @@ def untracked(settings: Dict[str, Any], view: Any) -> List[str]:
         return []
     valid, test = set(), set()
     for cand in scored:
-        perf = view.run_of(cand["id"]).get("performance") or {}
+        perf = view.evaluation_of(cand["id"]).get("performance") or {}
         valid |= set(perf.get("valid") or {})
         test |= set(perf.get("test") or {})
     named, ev = settings["objective"].get("metric"), settings["evaluation"]
@@ -38,7 +38,7 @@ def leaderboard(view: View, limit: int = 15, columns: Optional[List[str]] = None
     are not ranked with full-length fits. `columns` names further figures: valid.<metric>, test.<metric>, speed,
     best_epoch, epochs_run."""
     def row_of(cand: Dict[str, Any], score: Any, kind: str) -> Dict[str, Any]:
-        run = view.run_of(cand["id"])
+        run = view.evaluation_of(cand["id"])
         perf = run["performance"]
         cut = run.get("screened") if isinstance(run.get("screened"), dict) else None
         length = run.get("allowance") or allowance
@@ -88,6 +88,9 @@ def snapshot(controller: Any, view: View, reason: Optional[str] = None) -> Dict[
     for run in view.runs.values():
         status = run["performance"].get("status")
         counts[status] = counts.get(status, 0) + 1
+    blocked = controller.blocked or controller.agents.available() or controller.agent_block
+    if reason and not reason.startswith(("paused", "interrupted")):
+        blocked = None
     return {
         "run": controller.name, "updated": time.strftime("%Y-%m-%d %H:%M:%S"), "updated_t": time.time(), "ended": reason,
         "controller": {"turn_seconds": controller.state.get("turn_seconds"), "poll_seconds": controller.poll_seconds,
@@ -100,9 +103,10 @@ def snapshot(controller: Any, view: View, reason: Optional[str] = None) -> Dict[
                      "harness": settings["harness"]["level"], "coordinator": settings["harness"]["coordinator"],
                      "run_type": settings["run"]["type"], "space": settings["space"]["preset"]},
         "shares_now": {k: round(v, 3) for k, v in schedule.shares(view, settings).items()},
-        "returns_by_mode": {m: {k: round(v, 2) for k, v in row.items()} for m, row in schedule.credit(view).items()},
-        "agents": {"dollars": round(controller.agents.dollars, 4), "calls": controller.agents.count,
-                   "cap_dollars": settings["budget"]["model_dollars"], "blocked": controller.blocked or controller.agents.available() or controller.agent_block,
+        "returns_by_mode": {m: {k: round(v, 2) for k, v in row.items()} for m, row in schedule.credit(view, float(settings["schedule"]["founder_credit"])).items()},
+        "agents": {"dollars": None if settings["agents"]["backend"] == "codex_cli" else round(controller.agents.dollars, 4),
+                   "calls": controller.agents.count, "cap_calls": settings["budget"]["model_calls"],
+                   "cap_dollars": settings["budget"]["model_dollars"], "blocked": blocked,
                    "calls_without_a_cost": controller.agents.unpriced},
         "spend": strategist.spending(controller.store, controller.agents, view, settings),
         "decisions_waiting": [e["id"] for e in controller.store.merged_list("ledger")
@@ -155,6 +159,10 @@ def lines(controller: Any, view: View, reason: Optional[str] = None) -> List[str
     out.append("State: %s. Evaluations spent: %s of %s. Agent spend: $%.2f over %d calls." % (
         reason or "running", snap["budget"]["spent"], snap["budget"]["evaluations"], controller.agents.dollars,
         controller.agents.count))
+    if settings["agents"]["backend"] == "codex_cli":
+        out[-1] = "%s. Evaluations used %s of %s. Codex calls used %s of %s. Dollar cost unavailable." % (
+            reason or "Running", snap["budget"]["spent"], snap["budget"]["evaluations"],
+            controller.agents.count, settings["budget"]["model_calls"])
     if snap["best"]:
         out.append("Best: %s (%s), score %.6g." % (snap["best"]["candidate"], snap["best"]["family"], snap["best"]["score"]))
     out += ["", "## Leaderboard (ranked by validation score)", ""] + table(leaderboard(view, int(settings["report"]["top"]), form.tracked_columns(settings),
@@ -168,12 +176,12 @@ def lines(controller: Any, view: View, reason: Optional[str] = None) -> List[str
     out += table([{k: v for k, v in row.items() if not isinstance(v, (list, dict)) or k in ("parents", "cell")}
                   for row in population][:30])
     out += ["", "## What each mode returned", "",
-            "Gain is the rise in the best score, in noise floors; half of each rise is credited to the slot that "
-            "founded the lineage.", ""]
+            "Gain counts improvements above the noise floor in completion order, measured in noise floors. "
+            "A search move that founded the lineage receives %.0f%% of each gain." % (100 * float(settings["schedule"]["founder_credit"])), ""]
     out += table([dict(mode=m, **row) for m, row in snap["returns_by_mode"].items()])
-    card = audit.scorecard(store, view)
+    card = audit.scorecard(store, view, float(settings["schedule"]["founder_credit"]))
     out += ["", "## By kind of move", ""] + table([dict(move=m, **row) for m, row in card["by_move"].items()])
-    out += ["", "## Agents", ""] + table([dict(role=r, calls=row["calls"], dollars=round(row["dollars"], 4),
+    out += ["", "## Agents", ""] + table([dict(role=r, calls=row["calls"], dollars="unknown" if settings["agents"]["backend"] == "codex_cli" else round(row["dollars"], 4),
                                                seconds=round(row["seconds"], 1), failed=row["failed"])
                                           for r, row in card["spend"].items()])
     if card.get("writer"):
@@ -182,7 +190,7 @@ def lines(controller: Any, view: View, reason: Optional[str] = None) -> List[str
     if card.get("coordinator"):
         out += ["", "Coordinator: %d choices, %d of them a departure from what the schedule alone would have chosen." % (
             card["coordinator"]["choices"], card["coordinator"]["departed_from_the_schedule"])]
-    if controller.agents.unpriced:
+    if controller.agents.unpriced and settings["agents"]["backend"] != "codex_cli":
         out += ["", "WARNING: %d agent calls came back with no cost; the spend figure above leaves them out." %
                 controller.agents.unpriced]
     ledger = [e for e in store.merged_list("ledger") if e.get("kind") in ("init", "set", "note", "stop", "period", "withdraw", "review", "skill",
@@ -295,7 +303,7 @@ def writers_by_model(store: Store, view: View) -> List[Dict[str, Any]]:
             continue
         row = rows[model]
         row["designs"] += 1
-        own = view.own_value(run)
+        own = view.full_value(run)
         if own is not None:
             row["scored"] += 1
             row["best"] = view.display(own) if row["best"] is None else view.display(max(view.sign * row["best"], own))

@@ -19,6 +19,7 @@ from __future__ import annotations
 import random
 from typing import Any, Dict, List
 
+from ..schedule import fraction_used, phase_at
 from ..store import ENDED, View
 from . import Request, complement, inspirations, rank_draw, specialist, step_size, tied
 
@@ -34,7 +35,7 @@ def designs(view: View, runs: List[Dict[str, Any]]) -> List[Any]:
             continue
         seen.add(key)
         value = (view.cands.get(key) or {}).get("value")
-        out.append((run, view.own_value(run) if value is None else value))
+        out.append((run, view.full_value(run) if value is None else value))
     return out
 
 
@@ -91,11 +92,11 @@ def state(view: View, settings: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         if word["to"] == "retired":
             lin["state"] = "retired"
         elif word["to"] == "revived":
-            ended = [view.runs[r] for r in lin["runs"] if view.own_value(view.runs[r]) is not None]
-            before = [view.own_value(r) for r in ended if r.get("ended", 0) <= word["t"]]
+            ended = [view.runs[r] for r in lin["runs"] if view.full_value(view.runs[r]) is not None]
+            before = [view.full_value(r) for r in ended if r.get("ended", 0) <= word["t"]]
             best, flat = (max(before) if before else None), 0
             for run in sorted((r for r in ended if r.get("ended", 0) > word["t"]), key=lambda r: r.get("ended", 0)):
-                value = view.own_value(run)
+                value = view.full_value(run)
                 if best is None or value > best + view.noise:
                     best, flat = (value if best is None else max(best, value)), 0
                 elif run["history"].get("mode") == "local":
@@ -134,9 +135,12 @@ class Lineage:
             return {"mode": "local", "purpose": "trial", "lineage": lin["id"], "parents": [lin["best_candidate"]],
                     "step": "normal", "why": "lineage %s is in its protected trial (%d of %d runs)" % (
                         lin["id"], lin["finished"], int(pop["trial_runs"]))}
-        pool = active or scored
+        # A retired lineage remains a possible donor, never the local fallback.
+        pool = active or [l for l in scored if l["state"] != "retired"]
         if mode == "local" and pool:
-            phase_local = [r for r in view.search_runs() if r["history"].get("mode") == "local"]
+            phase = phase_at(settings, fraction_used(view, settings))["index"]
+            phase_local = [r for r in view.search_runs() if r["history"].get("mode") == "local"
+                           and r["history"].get("phase", 0) == phase]
             written = [d.get("lineage") for d in making if d.get("mode") == "local"]
             total = max(1, len(phase_local) + len(written))
             counts = {l["id"]: sum(1 for r in phase_local if r["history"].get("lineage") == l["id"]) + written.count(l["id"])
@@ -144,12 +148,15 @@ class Lineage:
             under = [l for l in pool if counts[l["id"]] / total < float(pop["quota"]) or len(pool) == 1]
             least = min(counts.values())
             allowed = under or [l for l in pool if counts[l["id"]] == least]
+            # Prefer idle parents after applying the quota. On a small population,
+            # allow concurrent work if every eligible lineage is already busy.
+            allowed = [l for l in allowed if l["id"] not in busy and not l["flying"]] or allowed
             lin = rank_draw(allowed, rng, [1.0 / (1 + counts[l["id"]]) ** 0.5 for l in allowed])
             parent = specialist(view, lin["scored"], settings, rng) or tied(view, lin["scored"], float(pop["tie_margin"]), rng)
             return {"mode": "local", "lineage": lin["id"], "parents": [parent], "step": step_size(view, lin, settings),
                     "why": "lineage %s (%s), %d of %d local slots so far" % (lin["id"], lin["state"], counts[lin["id"]], total)}
-        if mode == "cross" and len(scored) >= 2:
-            first_lin = rank_draw(pool, rng)
+        if mode == "cross" and pool and len(scored) >= 2:
+            first_lin = rank_draw([l for l in pool if l["id"] not in busy and not l["flying"]] or pool, rng)
             first = first_lin["best_candidate"]
             others = [l["best_candidate"] for l in scored if l["id"] != first_lin["id"]]
             second = specialist(view, others, settings, rng) or complement(view, first, others, rng)

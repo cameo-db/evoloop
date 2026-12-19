@@ -178,7 +178,7 @@ Explained in [cost](cost.md).
 |---|---|---|---|
 | <a id="budget-evaluations"></a>`budget.evaluations` **asked** | `null` | yes | How many models may be trained in all. |
 | <a id="budget-model_dollars"></a>`budget.model_dollars` **asked** | `null` | yes | The most the agents may cost. No call is made once it is reached. |
-| <a id="budget-model_calls"></a>`budget.model_calls` | `null` | yes | The most agent calls, as a second cap. |
+| <a id="budget-model_calls"></a>`budget.model_calls` | `null` | yes | The maximum number of agent calls. Required for codex_cli, which reports no dollar cost. |
 | <a id="budget-wall_clock_hours"></a>`budget.wall_clock_hours` | `null` | yes | After this long the search starts nothing more and ends when its jobs do. |
 | <a id="budget-max_uncounted_failures"></a>`budget.max_uncounted_failures` | `10` | yes | Failed or invalid designs that are not charged; beyond it each is charged. |
 | <a id="budget-max_uncounted_rejections"></a>`budget.max_uncounted_rejections` | `50` | yes | Designs rejected for a limit that are not charged; beyond it each is charged. |
@@ -237,9 +237,9 @@ Explained in [models](models.md).
 
 | Field | Default | Changes in a search | What it is |
 |---|---|---|---|
-| <a id="agents-backend"></a>`agents.backend` **asked** | `null` | no | stub (no cost), anthropic_api, or claude_code. Accepts: `stub`, `anthropic_api`, `claude_code`. |
+| <a id="agents-backend"></a>`agents.backend` **asked** | `null` | no | stub (no cost), anthropic_api, claude_code, or codex_cli. Accepts: `stub`, `anthropic_api`, `claude_code`, `codex_cli`. |
 | <a id="agents-stub_module"></a>`agents.stub_module` | `null` | no | With stub: a Python file with respond(role, context); empty for the built-in stub. |
-| <a id="agents-default_model"></a>`agents.default_model` | `"claude-opus-5-5"` | yes | The model every role uses unless `agents.models` names another. See the models. |
+| <a id="agents-default_model"></a>`agents.default_model` | `"claude-opus-5-5"` | yes | The model every role uses unless `agents.models` names another. For codex_cli the default is codex-default. See the models. |
 | <a id="agents-models"></a>`agents.models` | `{}` | yes | A model per role: {writer: ..., analyst: ...}. |
 | <a id="agents-effort"></a>`agents.effort` | `"medium"` | yes | How hard the model reasons, for every role: low, medium, high, xhigh, max, or model_default. Accepts: `low`, `medium`, `high`, `xhigh`, `max`, `model_default`. |
 | <a id="agents-writer_mix"></a>`agents.writer_mix` | `[]` | yes | Several models for the writers, by share of the calls: [{model: a, share: 0.8}, {model: b, share: 0.2}], each with an effort if wanted. The report compares their designs. |

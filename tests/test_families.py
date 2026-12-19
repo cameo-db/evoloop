@@ -45,6 +45,16 @@ def test_the_writer_is_shown_every_design_tried_and_the_ones_in_training(tmp_pat
     folder = search(tmp_path, budget__evaluations=8, compute__gpus=3, **QUIET)
     recorder = Recorder(folder)
     controller = Controller(folder, "t", poll=0.2, agent_backend=recorder)
+    # Report the first two jobs as in progress until the third writer has seen them.
+    # Fast machines otherwise finish the example inside one polling interval.
+    actual_state = controller.backend.state
+
+    def state(run):
+        if sum(role == "writer" for role, _ in recorder.seen) < 3:
+            return {"state": "running"}
+        return actual_state(run)
+
+    controller.backend.state = state
     assert controller.run(max_seconds=240).startswith("the budget")
     shown = [context for role, context in recorder.seen if role == "writer"]
     # The opening designs are written one after another: each is shown the ones before it, still in training.

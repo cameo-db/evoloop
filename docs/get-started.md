@@ -11,8 +11,8 @@ learn the commands.
 - A coding agent that can read files and run commands: [Claude Code](https://claude.com/claude-code),
   Codex, Gemini or another. [Which coding agent](#which-coding-agent) says how each finds its
   instructions.
-- An Anthropic API key or a Claude Code login, for the agents inside the search. These are separate
-  from the coding agent you talk to, and in this version they run on Anthropic models only.
+- An Anthropic API key, a Claude Code login or an authenticated [Codex CLI](models.md#codex-cli)
+  for live calls inside the search. The stub backend works offline.
 - Somewhere to run it: a workstation or a Slurm cluster.
 
 ## Start
@@ -52,10 +52,9 @@ setup with a dry run, and to start nothing before you approve the plan.
 | Gemini | reads `GEMINI.md`, which points to `AGENTS.md` |
 | any other | start by telling it: "Read AGENTS.md and follow it." |
 
-The commands in these pages are the same whichever agent runs them. With a coding agent other than
-Claude Code, choose the API for the agents inside the search (`agents.backend: anthropic_api`) and set
-`ANTHROPIC_API_KEY`, unless the Claude Code command line is also installed and logged in on that
-machine. [Models and prices](models.md#backends) lists the backends.
+The commands in these pages are the same whichever agent runs them. Select the
+[backend](models.md#backends) separately. For Codex CLI, set `agents.backend: codex_cli`
+and give a positive `budget.model_calls` on the machine running the controller.
 
 ## Your decisions
 
@@ -69,7 +68,7 @@ are the questions that matter most:
 3. Which metric is optimized, which other validation metrics are tracked, and which test evaluations
    are run on every design. Test results are recorded for you and never shown to the agents.
 4. What the data is, and how it is split into training, validation and test sets.
-5. How much to spend: the number of training runs, and a dollar cap for the agents.
+5. How many evaluations to run and how to limit agent usage. Codex CLI uses a call cap.
 6. Any hard limits, such as a largest model size.
 
 The remaining questions cover the training run (its length, early stopping, the baseline), where the

@@ -15,11 +15,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
+from . import form
 from .model.base import BudgetExceeded, ModelClient, ModelError, QuotaExhausted, StubBackend, validate
 from .store import Store, write_json
 
@@ -212,7 +214,9 @@ SCHEMAS: Dict[str, Dict[str, Any]] = {
 
 
 class AgentError(Exception):
-    pass
+    def __init__(self, message: str, call_id: Optional[str] = None):
+        super().__init__(message)
+        self.call_id = call_id
 
 
 class AgentsUnavailable(AgentError):
@@ -257,8 +261,12 @@ class Agents:
                 self.mixed[done["drawn_model"]] = self.mixed.get(done["drawn_model"], 0) + 1
         self.dollars = sum(float(c.get("cost_usd") or 0.0) for c in used)
         self.count = len(used)
-        self.lock = threading.Lock()
-        self.unpriced = 0
+        # Refusals release budget, but IDs may already have been issued to other threads.
+        issued = [int(m.group(1)) for call in used
+                  for m in [re.match(r"^A(\d+)(?:_|$)", str(call.get("id", "")))] if m]
+        self._serial = max(issued + [self.count])
+        self.lock = threading.RLock()
+        self.unpriced = sum(c.get("cost_usd") is None for c in used) if settings["agents"]["backend"] != "stub" else 0
         self.tag = tag   # set for calls made outside the controller (the `steer` command), so ids cannot collide
         a = settings["agents"]
         cfg = _BackendConfig(self.holder, folder)
@@ -270,6 +278,9 @@ class Agents:
                 else:
                     from .stub import GenericStub
                     backend = StubBackend(None, module=GenericStub())
+            elif a["backend"] == "codex_cli":
+                from .model.codex_cli import CodexCLIBackend
+                backend = CodexCLIBackend(cfg)
             elif a["backend"] == "anthropic_api":
                 from .model.anthropic_api import AnthropicBackend
                 backend = AnthropicBackend(cfg)
@@ -281,10 +292,14 @@ class Agents:
                                   calls_used=self.count, max_retries=int(a["max_retries"]))
 
     def update(self, settings: Dict[str, Any]) -> None:
-        self.holder["settings"] = settings
+        with self.lock:
+            self.holder["settings"] = settings
 
     def available(self) -> Optional[str]:
         """Why no call can be made now, or None."""
+        fault = form.codex_fault(self.holder["settings"])
+        if fault:
+            return fault
         budget = self.holder["settings"]["budget"]
         cap = budget.get("model_dollars")
         if cap is not None and self.holder["settings"]["agents"]["backend"] != "stub" and self.dollars >= float(cap):
@@ -312,19 +327,19 @@ class Agents:
         return chosen
 
     def call(self, role: str, context: Dict[str, Any], about: Any = None) -> Dict[str, Any]:
-        drawn = self.draw_writer() if role == "writer" else None
         local = self.holder["local"]
-        local.model, local.effort = (drawn or {}).get("model"), (drawn or {}).get("effort")
         try:
-            return self._call(role, context, about, drawn)
+            return self._call(role, context, about)
         finally:
             local.model = local.effort = None
 
-    def _call(self, role: str, context: Dict[str, Any], about: Any, drawn: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    def _call(self, role: str, context: Dict[str, Any], about: Any) -> Dict[str, Any]:
         why = self.available()
         if why:
             raise AgentsUnavailable(why)
         settings = self.holder["settings"]
+        if settings["agents"]["backend"] == "codex_cli" and role not in ("writer", "analyst", "strategist"):
+            raise AgentsUnavailable("codex_cli does not support the %s role" % role)
         notes = [n for n in settings.get("notes") or [] if not n.get("roles") or role in n["roles"]]
         if notes and role != "translator":
             # What the person wrote and what the strategist wrote are shown apart: one is an instruction, the other advice.
@@ -339,14 +354,38 @@ class Agents:
         told = skills.guidance(settings.get("_skill"), role, context.get("budget_used")) if role not in ("translator", "assessor") else None
         if told:     # what kind of optimization this is, and what that asks of this role
             context = dict(context, skill=told)
+        if settings["agents"]["backend"] == "codex_cli" and role in ("analyst", "strategist"):
+            # Advice must respect the same grammar and input restrictions as the writer.
+            try:
+                with open(os.path.join(self.folder, "task.md"), encoding="utf-8") as task_file:
+                    context = dict(context, task=task_file.read().strip())
+            except FileNotFoundError:
+                pass
         system = CORE + "\n\n" + ROLES[role]
         user = json.dumps(context, indent=1, default=str)
         shown = {key: len(json.dumps(value, default=str)) for key, value in context.items()}
-        with self.lock:   # calls are made from several threads: one id each
+        # Context preparation may overlap. Reserve the budget, mix draw and ID together,
+        # then release the lock before doing any network or subprocess work.
+        with self.lock:
+            why = self.available()
+            if why:
+                raise AgentsUnavailable(why)
+            drawn = self.draw_writer() if role == "writer" else None
+            local = self.holder["local"]
+            local.model, local.effort = (drawn or {}).get("model"), (drawn or {}).get("effort")
             self.count += 1
-            record: Dict[str, Any] = {"id": "A%d_%s" % (self.count, self.tag) if self.tag else "A%d" % self.count,
+            self._serial += 1
+            call_id = "A%d" % self._serial + ("_" + self.tag if self.tag else "")
+            record: Dict[str, Any] = {"id": call_id,
                                       "role": role, "about": about, "shown": shown,
+                                      "lessons_shown": [item["id"] for key in ("lessons", "lessons_so_far")
+                                                        for item in context.get(key) or []
+                                                        if isinstance(item, dict) and "id" in item],
                                       "notes_shown": [n["id"] for n in notes] if role != "translator" else []}
+            if role == "analyst":
+                record["runs_shown"] = list(dict.fromkeys(
+                    item["run"] for key in ("results", "leaderboard") for item in context.get(key) or []
+                    if isinstance(item, dict) and item.get("run")))
             if drawn:
                 record["drawn_model"] = drawn["model"]
         started = time.time()
@@ -356,19 +395,19 @@ class Agents:
             faults = validate(output, SCHEMAS[role])
             if faults:
                 raise ModelError("the reply does not fit the role's format: %s" % "; ".join(faults[:3]))
-        except QuotaExhausted as exc:
+        except (QuotaExhausted, BudgetExceeded) as exc:
             with self.lock:
                 self.count -= 1
-            raise AgentsUnavailable(str(exc))
-        except BudgetExceeded as exc:
-            raise AgentsUnavailable(str(exc))
+                if drawn:
+                    self.mixed[drawn["model"]] -= 1
+            raise AgentsUnavailable(str(exc)) from exc
         except ModelError as exc:
             # A reply that was paid for and could not be used is still paid for.
             usage = getattr(exc, "usage", None) or usage or {}
             self.charge(usage)
             self.store.append("calls", dict(record, error=str(exc)[:500], seconds=round(time.time() - started, 2),
                                             cost_usd=usage.get("cost_usd"), model=usage.get("model")))
-            raise AgentError("%s call failed: %s" % (role, exc))
+            raise AgentError("%s call failed: %s" % (role, exc), call_id) from exc
         self.charge(usage)
         kept = {k: v for k, v in output.items() if k not in ("proposals",)}
         if role == "writer":
@@ -386,7 +425,7 @@ class Agents:
     def charge(self, usage: Dict[str, Any]) -> None:
         with self.lock:
             cost = usage.get("cost_usd")
-            if cost is None and usage and self.holder["settings"]["agents"]["backend"] != "stub":
+            if cost is None and self.holder["settings"]["agents"]["backend"] != "stub":
                 self.unpriced += 1   # the backend gave no cost: the dollar cap cannot see this call
             self.dollars += float(cost or 0.0)
 

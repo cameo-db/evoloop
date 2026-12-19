@@ -207,23 +207,28 @@ QUESTIONS: List[Dict[str, Any]] = [
      "question": "How are the agents called?", "why": "It decides who writes the designs and what it costs.",
      "choices": [{"value": "stub", "label": "stub", "description": "No model call and no cost: a dry run that shows the setup works."},
                  {"value": "anthropic_api", "label": "anthropic_api", "description": "The Anthropic API, billed by the token."},
-                 {"value": "claude_code", "label": "claude_code", "description": "The Claude Code command line on this machine, under its own login."}]},
+                 {"value": "claude_code", "label": "claude_code", "description": "The Claude Code command line on this machine, under its own login."},
+                 {"value": "codex_cli", "label": "codex_cli", "description": "Use Codex CLI with a call cap and harnessed or guided autonomy."}]},
     {"field": "agents.default_model", "section": "Agents", "title": "Model", "kind": "choice", "other": True,
      "question": "Which model should the agents run on?",
      "why": "One model for every role; a model per role can be set later (agents.models).",
-     "choices": _choices(menu.MODELS, catalog.OFFERED), "when_not": {"agents.backend": ["stub"]}},
+     "choices": _choices(menu.MODELS, catalog.OFFERED), "when_not": {"agents.backend": ["stub", "codex_cli"]}},
     {"field": "agents.effort", "section": "Agents", "title": "Effort", "kind": "choice",
      "question": "How hard should the model reason?",
      "why": "Reasoning is billed as output, so higher effort costs more. The writer runs at high unless you set agents.efforts.",
-     "choices": _choices(menu.EFFORT), "when_not": {"agents.backend": ["stub"]}},
+     "choices": _choices(menu.EFFORT), "when_not": {"agents.backend": ["stub", "codex_cli"]}},
     {"field": "budget.model_dollars", "section": "Agents", "title": "Agent spend cap", "kind": "number",
      "question": "What is the most the agents may cost, in dollars?",
      "why": "No agent call is made once it is reached; the run then waits for you to raise it.",
-     "when_not": {"agents.backend": ["stub"]}},
+     "when_not": {"agents.backend": ["stub", "codex_cli"]}},
+    {"field": "budget.model_calls", "section": "Agents", "title": "Codex call cap", "kind": "number",
+     "question": "How many total Codex calls are allowed?",
+     "why": "The CLI reports token usage without a dollar price.",
+     "when": {"agents.backend": ["codex_cli"]}},
     {"field": "audit.reviews", "section": "Oversight", "title": "Reviews of the agents", "kind": "choice",
      "question": "When should the agents be reviewed?",
      "why": "A review is a written assessment of each role, for you. Each costs one call per role.",
-     "choices": _choices(menu.REVIEWS)},
+     "choices": _choices(menu.REVIEWS), "when_not": {"agents.backend": ["codex_cli"]}},
 ]
 FIELDS = [q["field"] for q in QUESTIONS]
 
@@ -249,7 +254,7 @@ def state(brief: Dict[str, Any], folder: Optional[str] = None) -> Dict[str, Any]
         if not applies(q, values):
             continue
         field = q["field"]
-        required = field in form.REQUIRED or (field == "run.description")
+        required = field in form.REQUIRED or (field in ("run.description", "budget.model_calls"))
         default = None if required and field not in stated else values[field]
         answered = field in stated
         done = answered or (field in seen and not required)
@@ -339,7 +344,7 @@ def record(brief: Dict[str, Any], field: str, value: Any) -> Optional[str]:
     if value == KEEP and hint is not None and field not in form.given(brief):
         value = hint["value"]          # leaving a suggestion as it is accepts it: the person saw it
     if value == KEEP:
-        if (field in form.REQUIRED or field == "run.description") and field not in form.given(brief):
+        if (field in form.REQUIRED or field in ("run.description", "budget.model_calls")) and field not in form.given(brief):
             return "%s has no default: an answer is needed" % field
     else:
         fault = form.check_value(field, value)
@@ -508,7 +513,7 @@ def payload(brief: Dict[str, Any], folder: Optional[str] = None) -> Dict[str, An
     questions = []
     for q in QUESTIONS:
         field = q["field"]
-        required = field in form.REQUIRED or field == "run.description"
+        required = field in form.REQUIRED or field in ("run.description", "budget.model_calls")
         questions.append(dict(copy.deepcopy(q), required=required,
                               suggested=None if field in stated else ((brief.get("status") or {}).get("suggested") or {}).get(field),
                               default=None if required and field not in stated else form.get(settings, field)))

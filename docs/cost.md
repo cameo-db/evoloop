@@ -1,11 +1,12 @@
 # Budget and cost
 
-A search spends two things: training runs on your hardware, and dollars on the agents. Each has its own
-cap, and both can be raised while the search runs.
+Set separate limits for evaluations and agent usage. You can raise either limit during a search.
+[Codex CLI](models.md#codex-cli) requires a call cap and leaves the dollar cost unknown.
 
 | Budget | Setting | When it runs out |
 |---|---|---|
 | training runs | `budget.evaluations` | the search ends |
+| agent calls | `budget.model_calls` | the controller pauses new calls until you raise the cap |
 | agent cost | `budget.model_dollars` | no further agent call is started; the search pauses, and continues when you raise the cap |
 
 The dollar cap is checked before each agent call and the cost is added after it returns. A call already under

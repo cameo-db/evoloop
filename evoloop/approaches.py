@@ -50,16 +50,16 @@ def reward(view: View, run: Dict[str, Any]) -> Optional[float]:
     status = (run.get("performance") or {}).get("status")
     if status not in ENDED:
         return None
-    if status not in SCORED or view.own_value(run) is None:
+    if status not in SCORED or view.full_value(run) is None:
         return None if status == "not_run" else 0.0
     parent = view.runs.get(run["history"].get("parent"))
-    reference = view.own_value(parent) if parent else None
+    reference = view.full_value(parent) if parent else None
     if reference is None:
         others = sorted(c["value"] for c in view.scored() if c["id"] != run.get("candidate"))
         if not others:
             return None
         reference = others[len(others) // 2]
-    return 1.0 if view.own_value(run) - reference > view.noise else 0.0
+    return 1.0 if view.full_value(run) - reference > view.noise else 0.0
 
 
 def record(store: Store, view: View) -> Dict[str, Dict[str, Any]]:

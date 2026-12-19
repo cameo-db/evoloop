@@ -22,6 +22,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
+from .store import finite_number
+
 EMPTY = (None, "", "TODO")
 MODES = ("new", "novel", "cross", "local")
 MECHANISMS = ("lineage", "archive", "tournament", "pareto", "greedy")
@@ -132,7 +134,7 @@ REQUIRED: Dict[str, Tuple[str, str]] = {
     "baseline.mode": ("Should the baseline be trained inside the search (train), imported from a finished fit "
                       "(import), or skipped (skip)?", "It is the reference every gain is measured against."),
     "compute.gpus": ("How many models may train at once?", "The number of jobs kept running."),
-    "agents.backend": ("Which agent backend: anthropic_api, claude_code, or stub (no cost, for a dry run)?",
+    "agents.backend": ("Which agent backend: codex_cli, anthropic_api, claude_code, or stub (no cost, for a dry run)?",
                        "Decides who writes the designs and what it costs."),
     "budget.model_dollars": ("What is the most the agents may cost, in dollars (0 for a stub run)?",
                              "The run stops asking agents when it is reached."),
@@ -140,7 +142,7 @@ REQUIRED: Dict[str, Tuple[str, str]] = {
 
 CHOICES = {"objective.direction": ("maximize", "minimize"), "strategy.mechanism": MECHANISMS, "harness.level": HARNESS,
            "harness.coordinator": ("code", "agent"), "space.preset": SPACES, "baseline.mode": ("train", "import", "skip"),
-           "compute.scheduler": ("local", "slurm"), "compute.allocation": ("per_design", "block"), "agents.backend": ("stub", "anthropic_api", "claude_code"),
+           "compute.scheduler": ("local", "slurm"), "compute.allocation": ("per_design", "block"), "agents.backend": ("stub", "anthropic_api", "claude_code", "codex_cli"),
            "evaluation.on_length_change": ("auto", "continue", "rerun", "compare_anyway"),
            "variation.settings_by": ("agent", "sampler", "tpe"), "strategist.mode": ("off", "advise", "act"),
            "variation.edit_format": ("full", "diff"), "variation.approaches": ("off", "fixed", "evolve"),
@@ -366,6 +368,15 @@ def resolve(brief: Dict[str, Any], ledger: Optional[List[Dict[str, Any]]] = None
     the_skill, skill_fault = skills.combine(skill_name, folder)
     if the_skill:
         lay(the_skill["settings"], "skill %s" % the_skill["name"])
+    # Apply backend defaults after the search presets, before explicit choices.
+    backend = stated.get("agents.backend")
+    for entry in changes:
+        if entry["key"] == "agents.backend":
+            backend = entry["value"]
+    if backend == "codex_cli":
+        lay({"agents": {"default_model": "codex-default", "fallbacks": "off"},
+             "audit": {"reviews": "none"}, "variation": {"edit_format": "full"},
+             "harness": {"coordinator": "code", "conductor": "code"}}, "Codex CLI")
     for path, value in stated.items():
         place(path, value, "brief")
     for entry in changes:
@@ -394,6 +405,11 @@ def questions(brief: Dict[str, Any], everything: bool = False) -> List[Dict[str,
     stated = given(brief)
     out = []
     for path, (question, why) in REQUIRED.items():
+        if path == "budget.model_dollars" and stated.get("agents.backend") == "codex_cli":
+            if not stated.get("budget.model_calls"):
+                out.append({"field": "budget.model_calls", "question": "How many total Codex calls are allowed?",
+                            "why": "The CLI reports usage without a dollar price.", "required": True, "choices": []})
+            continue
         if path == "budget.model_dollars" and stated.get("agents.backend") == "stub":
             continue   # the stub makes no model call: there is nothing to cap
         if path not in stated:
@@ -406,6 +422,8 @@ def questions(brief: Dict[str, Any], everything: bool = False) -> List[Dict[str,
     if everything:
         settings, sources = resolve(brief)
         for path, value in flatten({k: v for k, v in settings.items() if not k.startswith("_") and k != "notes"}).items():
+            if path == "budget.model_calls" and stated.get("agents.backend") == "codex_cli":
+                continue  # already asked as the required cap
             if path not in stated and path not in REQUIRED:
                 from .menu import FIELDS   # the one place the explanations live
                 out.append({"field": path, "question": "Set %s? It is now %r (%s)." % (path, value, sources.get(path)),
@@ -420,6 +438,8 @@ def check_value(path: str, value: Any) -> Optional[str]:
         return "%s must be one of: %s" % (path, ", ".join(CHOICES[path]))
     if path == "run.type" and value not in RUN_TYPES:
         return "run.type must be one of: %s" % ", ".join(RUN_TYPES)
+    if path == "budget.model_calls" and value is not None and (type(value) is not int or value < 1):
+        return "budget.model_calls must be a positive integer"
     if path == "schedule.phases":
         return check_phases(value)
     if path in ("evaluation.metrics", "evaluation.test_metrics") and value not in EMPTY:
@@ -436,7 +456,9 @@ def check_value(path: str, value: Any) -> Optional[str]:
                 return "%s.%s must say how the metric is computed" % (path, name)
     # A value of the wrong kind is refused here, not found out when the loop first uses it.
     default = flatten(DEFAULTS).get(path)
-    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    number = finite_number(value)
+    if type(value) in (int, float) and not number:
+        return "%s must be finite" % path
     if value not in EMPTY:
         if isinstance(default, bool) and not isinstance(value, bool):
             return "%s must be true or false" % path
@@ -447,8 +469,21 @@ def check_value(path: str, value: Any) -> Optional[str]:
         if isinstance(default, str) and path not in ("audit.reviews", "audit.review_roles", "space.settings") \
                 and not isinstance(value, str):
             return "%s must be text" % path
-    if path in ("evaluation.seed", "compute.max_waiting", "compute.infrastructure_retries", "evaluation.leaders_refit",
-                "evaluation.screen_min_pool", "strategy.islands", "strategy.reset_every", "budget.max_uncounted_failures") \
+    if path in ("compute.gpus", "compute.max_running", "compute.max_waiting", "agents.max_concurrent_calls",
+                "strategy.islands", "strategy.tournament_size", "strategy.window", "variation.proposals_per_slot",
+                "population.lineages", "population.trial_runs") and value not in EMPTY \
+            and not (number and float(value).is_integer() and value >= 1):
+        return "%s must be a positive whole number" % path
+    if path == "budget.model_dollars" and value not in EMPTY and not (number and value >= 0):
+        return "budget.model_dollars must be a non-negative number"
+    if path in ("budget.wall_clock_hours", "agents.call_timeout_seconds") \
+            and value not in EMPTY and not (number and value > 0):
+        return "%s must be a positive number" % path
+    if path == "evaluation.noise" and value not in EMPTY and not (number and value >= 0):
+        return "evaluation.noise must be a non-negative number"
+    if path in ("evaluation.seed", "compute.infrastructure_retries", "evaluation.leaders_refit",
+                "evaluation.screen_min_pool", "evaluation.recheck_every", "strategy.reset_every", "budget.max_uncounted_failures",
+                "agents.max_retries", "budget.max_uncounted_rejections") \
             and value not in EMPTY and not (number and float(value).is_integer() and value >= 0):
         return "%s must be a whole number, 0 or more" % path
     if path == "space.ranges" and value not in EMPTY and (not isinstance(value, dict) or not all(
@@ -484,9 +519,10 @@ def check_value(path: str, value: Any) -> Optional[str]:
     if path == "limits" and value not in EMPTY:
         ok = isinstance(value, dict) and all(
             isinstance(m, str) and isinstance(b, dict) and b and set(b) <= {"max", "min"}
-            and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in b.values()) for m, b in value.items())
+            and all(map(finite_number, b.values()))
+            and ("min" not in b or "max" not in b or b["min"] <= b["max"]) for m, b in value.items())
         if not ok:
-            return ("limits must map a metric to {max: x}, {min: x} or both, e.g. {parameters: {max: 20000000}}; typed as an "
+            return ("limits need finite min or max values with min <= max. Map a metric to {max: x}, {min: x} or both, e.g. {parameters: {max: 20000000}}; typed as an "
                     "answer, `parameters <= 20000000; training_minutes <= 30`, or `none`")
     if path == "agents.efforts" and value not in EMPTY and (not isinstance(value, dict) or not all(
             isinstance(r, str) and v in CHOICES["agents.effort"] for r, v in value.items())):
@@ -522,13 +558,15 @@ def check_value(path: str, value: Any) -> Optional[str]:
             return "%s must be a positive number" % path
     if path == "crossover.kinds" and (not isinstance(value, list) or not all(isinstance(k, str) and k in CROSS_KINDS for k in value)):
         return "crossover.kinds must be a list from: %s" % ", ".join(CROSS_KINDS)
+    if path == "schedule.floor" and not (number and 0 <= value <= 1 / len(MODES)):
+        return "schedule.floor must be between 0 and 1 divided by the number of modes"
     if path == "schedule.local_mix":
         shares = list(value.values()) if isinstance(value, dict) else [None]
         if set(value if isinstance(value, dict) else ["?"]) - set(LOCAL_MOVES) or not all(
-                isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 for v in shares) or sum(shares) <= 0:
+                finite_number(v) and v >= 0 for v in shares) or sum(shares) <= 0:
             return "schedule.local_mix must give non-negative shares, not all zero, for: %s" % ", ".join(LOCAL_MOVES)
     if path == "audit.reviews" and not ((isinstance(value, str) and value in REVIEW_PRESETS) or (isinstance(value, list) and all(
-            isinstance(v, (int, float)) and 0 < v <= 1 for v in value))):
+            finite_number(v) and 0 < v <= 1 for v in value))):
         return "audit.reviews must be one of %s, or a list of shares of the budget" % ", ".join(REVIEW_PRESETS)
     return None
 
@@ -540,6 +578,8 @@ def check_phases(value: Any) -> Optional[str]:
     for phase in value:
         if not isinstance(phase, dict) or set(phase) - {"until", "new", "cross", "local"}:
             return "a phase has `until` and the shares `new`, `cross`, `local`"
+        if not all(map(finite_number, phase.values())):
+            return "phase shares and until must be finite numbers"
         shares = [float(phase.get(k, 0.0)) for k in ("new", "cross", "local")]
         if min(shares) < 0 or abs(sum(shares) - 1.0) > 0.011:
             return "the shares of a phase must be non-negative and sum to 1 (got %s)" % shares
@@ -548,6 +588,29 @@ def check_phases(value: Any) -> Optional[str]:
         last = float(phase["until"])
     if abs(last - 1.0) > 1e-9:
         return "the last phase must have `until: 1.0`"
+    return None
+
+
+def codex_fault(settings: Dict[str, Any]) -> Optional[str]:
+    """Check the effective configuration at confirmation and before reserving a call."""
+    if settings["agents"]["backend"] != "codex_cli":
+        return None
+    budget = settings["budget"]
+    if type(budget.get("model_calls")) is not int or budget["model_calls"] < 1:
+        return "codex_cli requires a positive integer budget.model_calls"
+    if budget.get("model_dollars") is not None:
+        return "codex_cli cannot enforce budget.model_dollars. Remove it and set budget.model_calls"
+    if settings["harness"]["autonomy"] == "agentic":
+        return "codex_cli supports harnessed or guided autonomy"
+    for key in ("coordinator", "conductor"):
+        if settings["harness"][key] != "code":
+            return "codex_cli requires harness.%s set to code" % key
+    if settings["variation"]["edit_format"] != "full":
+        return "codex_cli requires variation.edit_format set to full"
+    if review_points(settings):
+        return "codex_cli has no assessor. Set audit.reviews to none"
+    if settings["agents"]["fallbacks"] != "off":
+        return "codex_cli requires agents.fallbacks set to off"
     return None
 
 
@@ -650,6 +713,9 @@ def confirm(folder: str, name: str) -> Dict[str, Any]:
     if faults:
         raise BriefError("; ".join(faults))
     settings = resolve(brief, folder=folder)[0]
+    fault = codex_fault(settings)
+    if fault:
+        raise BriefError(fault)
     if settings.get("_skill_fault"):       # the files this search would read, checked now and not at the first run
         raise BriefError("%s. Correct run.skill or the skill file, read `evoloop plan`, then confirm." % settings["_skill_fault"])
     brief.setdefault("status", {}).update(confirmed_by=name, confirmed_on=time.strftime("%Y-%m-%d %H:%M"),
@@ -716,6 +782,8 @@ def at_a_glance(settings: Dict[str, Any]) -> List[str]:
         out.append("  Designs:         written by %s; settings moves by %s" % ("an agent" if writes else "code", moves))
     backend = settings["agents"]["backend"]
     active = ["%s (about %d calls)" % (role, round(n[1])) for role, n in calls.items() if n[1] >= 0.5]
+    if backend == "codex_cli" and active:
+        active[0] = "Codex CLI " + active[0]
     if backend == "stub":
         out.append("  Agents:          the stub backend (scripted, no cost)%s" % (
             "; roles: " + ", ".join(active) if active else "; no role is called"))
@@ -756,9 +824,11 @@ def at_a_glance(settings: Dict[str, Any]) -> List[str]:
     else:
         out.append("  Early stopping:  none")
     money = settings["budget"]["model_dollars"]
+    cap = "; agents capped at $%s" % money if money not in (None, "") else "; no cap on agent spend"
+    if backend == "codex_cli":
+        cap = ", up to %s Codex calls" % (settings["budget"]["model_calls"] or "?")
     out.append("  Budget:          %s evaluations of %s %s%s" % (
-        settings["budget"]["evaluations"], settings["evaluation"]["allowance"], settings["evaluation"]["allowance_unit"],
-        "; agents capped at $%s" % money if money not in (None, "") else "; no cap on agent spend"))
+        settings["budget"]["evaluations"], settings["evaluation"]["allowance"], settings["evaluation"]["allowance_unit"], cap))
     if settings.get("limits"):
         out.append("  Limits:          %s (a result that does not report one of these is rejected and the run pauses)" % ", ".join(
             "%s %s" % (m, " and ".join("%s %g" % (k, v) for k, v in sorted(b.items()))) for m, b in settings["limits"].items()))
@@ -790,6 +860,9 @@ def plan_lines(brief: Dict[str, Any], star: Optional[str] = None, folder: Option
                 for row in skills.state(settings["run"].get("skill") or settings["_skill"].get("parts") or [], folder) if row["file"]]
         out.append("  Edit a file to change what the skill sets or tells the agents; this plan then shows the effect.")
     notes = warnings(settings)
+    fault = codex_fault(settings)
+    if fault:
+        notes.append(fault)
     moved = skills_changed(brief, folder)
     if moved:
         notes.insert(0, "the skill file of %s changed after this brief was confirmed by %s: read this plan and confirm "
