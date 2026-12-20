@@ -55,10 +55,17 @@ def same_family(label: Any, known: List[str], merged: Dict[str, str]) -> str:
     """The label a design's family is recorded under: an existing label when the writer's is that label in another
     spelling, the label the analyst or the person merged it into, else the writer's own."""
     label = spelled(label)
-    keys = {family_key(old): new for old, new in merged.items()}
-    for name in known:
-        keys.setdefault(family_key(name), name)
-    return keys.get(family_key(label), label)
+    aliases = {family_key(old): new for old, new in merged.items()}
+    key, path = family_key(label), []
+    while key in aliases:
+        if key in path:
+            # A later rename can restore a retired label. Prefer the name still in use.
+            cycle = path[path.index(key):]
+            return next((name for name in known if family_key(name) in cycle), min(aliases[k] for k in cycle))
+        path.append(key)
+        label = aliases[key]
+        key = family_key(label)
+    return next((name for name in known if family_key(name) == key), label)
 
 
 class Designer:

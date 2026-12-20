@@ -3,6 +3,7 @@
 import json
 import os
 import time
+from threading import Event
 
 from evoloop import controller as controller_module
 from evoloop.cli import main
@@ -36,6 +37,43 @@ def test_resumed_run_no_longer_reports_the_previous_stop(tmp_path, capsys, monke
     monkeypatch.setattr(resumed, "turn", observe)
     assert resumed.run() == "interrupted"
     assert resumed.info["status"] == "stopped" and resumed.info["reason"] == "interrupted"
+
+
+def test_interruption_saves_the_active_writer_and_cancels_the_queue(tmp_path, monkeypatch):
+    folder = search(tmp_path, baseline__mode="skip", budget__evaluations=1, budget__model_calls=1,
+                    agents__max_concurrent_calls=1, harness__level="minimal", audit__reviews="none",
+                    strategist__mode="off", evaluation__repeats="none", evaluation__allowance=20)
+    c = Controller(folder, "t")
+    started, release = Event(), Event()
+    call, turn = c.agents.client.backend.call, c.turn
+
+    def writer(*args, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return call(*args, **kwargs)
+
+    def interrupt():
+        turn()
+        assert started.wait(5)
+        queued = c.pool.submit(lambda: None)
+        queued.add_done_callback(lambda _: release.set())
+        c.designing.append((queued, "new", {}))
+        return "interrupted"
+
+    monkeypatch.setattr(c.agents.client.backend, "call", writer)
+    monkeypatch.setattr(c, "turn", interrupt)
+    try:
+        assert c.run() == "interrupted"
+        assert release.is_set() and not c.designing
+    finally:
+        release.set()
+        c.pool.shutdown()
+    saved, = c.view().runs.values()
+    assert saved["performance"]["status"] == "designed" and not saved.get("job")
+    assert saved["history"]["call"] == "A1"
+    resumed = Controller(folder, "t", poll=.02)
+    assert "budget" in resumed.run(max_seconds=15)
+    assert len(resumed.store.read("calls")) == 1 and len(resumed.view().scored()) == 1
 
 
 def test_a_long_turn_is_recorded_with_the_step_it_went_on(tmp_path, capsys):

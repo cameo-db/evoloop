@@ -856,13 +856,20 @@ class Controller:
 
     def _forced_order(self, view: View, planned: List[str], settings: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         forced = self.state["forced"]
-        while forced and not schedule.available(view, settings).get(forced[0]["mode"]):
-            gone = forced.pop(0)
-            message = "%d slot(s) of mode %s could not be filled" % (gone["left"], gone["mode"])
-            self.store.append("ledger", {"id": gone.get("decision"), "force_given_up": message})
-        if not forced:
+        for order in forced[:]:
+            # Reserve in-flight slots without consuming the order until the writer returns.
+            left = order["left"] - sum(m.get("order") is order for _, _, m in self.designing)
+            if left <= 0:
+                continue
+            if schedule.available(view, settings).get(order["mode"]):
+                break
+            order["left"] -= left  # Only the unreserved slots are being given up.
+            if not order["left"]:
+                forced.remove(order)
+            message = "%d slot(s) of mode %s could not be filled" % (left, order["mode"])
+            self.store.append("ledger", {"id": order.get("decision"), "force_given_up": message})
+        else:
             return None
-        order = forced[0]
         if order["mode"] not in ("new", "novel") and not order.get("by_person"):
             # Strategist orders wait while exploration is below its floor.
             recent = [r["history"].get("mode") for r in view.search_runs()][-19:] + planned
@@ -893,11 +900,10 @@ class Controller:
             request = strategy.choose(view, mode, settings, self.rng)
         if order:
             request.update(forced_by=order.get("decision"), force_kind=order.get("kind"), instruction=order.get("instruction"))
-            order["left"] -= 1
-            if order["left"] <= 0:
-                self.state["forced"].pop(0)
         future = self.pool.submit(self.write, request, options, view, settings)
         making = {k: request.get(k) for k in ("mode", "lineage", "parents", "island", "purpose", "migrant")}
+        if order:
+            making["order"] = order
         self.designing.append((future, request["mode"], making))
         return True
 
@@ -939,6 +945,11 @@ class Controller:
                 request = future.result()
             except Exception as exc:   # a fault in the loop's own code: recorded, never silent
                 request = {"mode": mode, "move": None, "refuse": "the designer raised %s: %s" % (type(exc).__name__, exc)}
+            order = making.get("order")
+            if order and not request.get("agents_unavailable") and order in self.state["forced"]:
+                order["left"] -= 1
+                if order["left"] == 0:
+                    self.state["forced"].remove(order)
             if request.get("_began"):      # how long a design takes to write, for `one_new_at_a_time`
                 self.state["write_seconds"] = (self.state.get("write_seconds") or [])[-19:] + [round(time.time() - request["_began"], 2)]
             try:
@@ -1492,6 +1503,12 @@ class Controller:
                         reason = "interrupted"
                         break
                     time.sleep(self.poll_seconds)
+            if reason == "interrupted" and self.designing:
+                # Cancel queued writers before they spend a call. Let active requests finish under
+                # their provider timeouts and save their designs without submitting any jobs.
+                self.designing = [item for item in self.designing if not item[0].cancel()]
+                concurrent.futures.wait([future for future, _, _ in self.designing])
+                self.collect(self.view())
         finally:
             timeout = 5 if reason == "interrupted" else 600
             for kind, future, before in self.side:

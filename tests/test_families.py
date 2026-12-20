@@ -41,6 +41,17 @@ def test_one_family_has_one_label_whatever_its_spelling():
     assert same_family("Factorised head", known, merged) == "factorised-output-head"
 
 
+def test_family_merges_follow_earlier_names_and_allow_a_rename_back():
+    merged = {"factorised-head": "wide-layers", "layer-wide": "stacked"}
+    assert same_family("Factorized Heads", ["stacked"], merged) == "stacked"
+    # Bringing a retired name back makes a cycle in the saved aliases.
+    merged["stacked"] = "factorised-head"
+    for label in ("factorized head", "Wide Layer", "stacked"):
+        assert same_family(label, ["factorised-head"], merged) == "factorised-head"
+    # Even without a surviving model, every spelling in a cycle must agree.
+    assert len({same_family(label, [], merged) for label in merged}) == 1
+
+
 def test_the_writer_is_shown_every_design_tried_and_the_ones_in_training(tmp_path):
     folder = search(tmp_path, budget__evaluations=8, compute__gpus=3, **QUIET)
     recorder = Recorder(folder)

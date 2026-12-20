@@ -1,8 +1,10 @@
 """Offline regression cases for long searches, with no provider or CPU jobs."""
+from concurrent.futures import Future
 from unittest.mock import Mock, patch
 from evoloop import audit
+from evoloop.controller import Controller
 from evoloop.model.codex_cli import role_schema
-from evoloop.model.base import ModelError
+from evoloop.model.base import ModelError, QuotaExhausted
 from test_core import Scratch, row, view_of
 
 
@@ -55,6 +57,39 @@ class SearchFeedback(Scratch):
         with patch.object(c.agents.client.backend, "call", side_effect=ModelError("offline")):
             req = c.designer.propose(dict(move="new_approach", context={}, by_code=False))
         self.assertEqual(req["call"], c.store.read("calls")[0]["id"])
+
+    def test_refused_writer_preserves_the_order_on_resume(self):
+        c = self.controller()
+        c.order(dict(mode="new", instruction="Keep the intercept."), "Ada", "test")
+        with patch.object(c.agents.client.backend, "call", side_effect=QuotaExhausted("offline")):
+            c.start(c.view())
+            c.designing[0][0].result(timeout=5)
+            c.collect(c.view())
+        self.assertEqual(c.agents.count, 0)
+        c._save_state()
+        resumed = Controller(c.folder, c.name, agent_backend=c.agents.client.backend)
+        self.addCleanup(resumed.pool.shutdown)
+        with patch.object(resumed.pool, "submit", return_value=Future()) as write:
+            resumed.start(resumed.view())
+            self.assertEqual(write.call_args.args[1]["instruction"], "Keep the intercept.")
+
+    def test_concurrent_orders_only_consume_slots_that_were_used(self):
+        c = self.controller()
+        c.enact("S0", {"force": dict(mode="new", left=1)})
+        c.order(dict(mode="new", count=2), "Ada", "test")
+        first, second, third = Future(), Future(), Future()
+        c.settings["compute"].update(gpus=3, max_running=3)
+        with patch.object(c, "one_new_at_a_time", return_value=False), \
+                patch.object(c.pool, "submit", side_effect=[first, second, third]) as write:
+            c.start(c.view())
+            self.assertEqual([call.args[1]["forced_by"] for call in write.call_args_list], ["S1", "S1", "S0"])
+        second.set_result(dict(refuse="charged failure", call="A1"))
+        third.set_result(dict(refuse="no quota", agents_unavailable=True))
+        c.collect(c.view())
+        c.order(dict(mode="new"), "Ada", "newer order")
+        first.set_result(dict(refuse="no quota", agents_unavailable=True))
+        c.collect(c.view())
+        self.assertEqual([(o["decision"], o["left"]) for o in c.state["forced"]], [("S2", 1), ("S1", 1), ("S0", 1)])
 
     def test_finished_strategist_is_consumed_exactly_once(self):
         c = self.controller()

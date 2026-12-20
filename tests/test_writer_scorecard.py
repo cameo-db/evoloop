@@ -11,6 +11,15 @@ def forecast(i, score, stated=1., probability=.7, **ref):
 
 
 class WriterScorecard(Scratch):
+    def test_only_lists_can_claim_notes_in_saved_replies(self):
+        for followed in (True, "S10", {"S1": True}, ["S10"]):
+            self.store.append("calls", dict(role="writer", notes_shown=["S1", "S10"],
+                                            output=dict(followed_notes=followed)))
+        self.store.append("calls", dict(role="writer", notes_shown=["S1"], output="malformed"))
+        notes = audit.scorecard(self.store, view_of())["notes"]
+        self.assertEqual(notes["S1"], {"shown_to_calls": 5, "said_followed": 0})
+        self.assertEqual(notes["S10"], {"shown_to_calls": 4, "said_followed": 1})
+
     def test_gain_cutoffs_use_full_precision(self):
         for direction, sign in (("maximize", 1), ("minimize", -1)):
             with self.subTest(direction=direction):

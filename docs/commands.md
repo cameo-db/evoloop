@@ -163,9 +163,12 @@ evoloop site --detect --write ~/.config/evoloop/site.yaml
 
 `evoloop run DIR --name N [--max-seconds S]`
 
-Starts a search, or resumes one that stopped (after `evoloop stop`, a crash, or a preempted controller). It
-returns when the budget is spent, the search is
-stopped, or it pauses for a reason it prints.
+Starts a search or resumes one that stopped. It returns when the budget is spent, the search is stopped,
+or it pauses for a reason it prints.
+
+On a controlled interruption (`--max-seconds`, SIGINT or SIGTERM), the controller cancels queued writers
+and waits for active writers to finish under their provider timeouts. It saves their designs for the next
+run without starting new evaluations. Resume with the same directory and run name.
 
 ```
 evoloop run mysearch --name r1

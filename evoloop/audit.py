@@ -125,10 +125,13 @@ def scorecard_from_calls(calls: List[Dict[str, Any]], view: View, founder_share:
                                "departed_from_the_schedule": sum(1 for c in chosen if c["chose"] != c["code_would_choose"])}
     notes = {}
     for call in calls:
+        output = call.get("output")
+        followed = output.get("followed_notes") if isinstance(output, dict) else None
         for note in call.get("notes_shown") or []:
             row = notes.setdefault(note, {"shown_to_calls": 0, "said_followed": 0})
             row["shown_to_calls"] += 1
-            row["said_followed"] += 1 if note in ((call.get("output") or {}).get("followed_notes") or []) else 0
+            if isinstance(followed, list) and note in followed:
+                row["said_followed"] += 1
     card["notes"] = notes
     return card
 
