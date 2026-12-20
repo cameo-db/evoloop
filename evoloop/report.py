@@ -276,7 +276,7 @@ def lines(controller: Any, view: View, reason: Optional[str] = None) -> List[str
         out += ["", "Notes as read by the agents: " + "; ".join(
             "%s shown to %d calls, cited by %d" % (n, row["shown_to_calls"], row["said_followed"])
             for n, row in card["notes"].items()) + "."]
-    lessons = store.read("knowledge")
+    lessons = audit.lessons(store, view)
     if lessons:
         out += ["", "## Lessons", ""] + ["- %s (%s; %s)" % (l["statement"], l["status"], ", ".join(l.get("evidence") or []))
                                          for l in lessons[-20:]]

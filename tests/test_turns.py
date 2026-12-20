@@ -6,9 +6,13 @@ import time
 from threading import Event
 from unittest.mock import patch
 
+import pytest
+
 from evoloop import controller as controller_module
+from evoloop.agents import AgentsUnavailable
 from evoloop.cli import main
 from evoloop.controller import Controller
+from evoloop.model.base import TransientError
 
 from helpers import search
 
@@ -38,6 +42,122 @@ def test_resumed_run_no_longer_reports_the_previous_stop(tmp_path, capsys, monke
     monkeypatch.setattr(resumed, "turn", observe)
     assert resumed.run() == "interrupted"
     assert resumed.info["status"] == "stopped" and resumed.info["reason"] == "interrupted"
+
+
+def test_wall_clock_limit_includes_pauses_and_uses_the_original_start_after_edits(tmp_path, monkeypatch):
+    folder = search(tmp_path, budget__evaluations=3, budget__wall_clock_hours=1, audit__reviews="none")
+    now = 1_700_000_020.125
+    monkeypatch.setattr(time, "time", lambda: now)
+    first = Controller(folder, "t")
+    first.begin()
+    first.take({"kind": "stop"})
+    assert first.run() == "stopped by the person"
+    assert first.info["started_t"] == now
+
+    now += 3600
+    resumed = Controller(folder, "t")
+    with patch.object(resumed, "submit") as submit, patch.object(resumed.pool, "submit") as agent:
+        assert resumed.run(max_seconds=5) == "the wall-clock limit was reached"
+        submit.assert_not_called()
+        agent.assert_not_called()
+    assert resumed.pending  # The unstarted baseline can run if the limit is raised.
+
+    extended = Controller(folder, "t")
+    extended.take({"kind": "set", "changes": {"budget.wall_clock_hours": 2}})
+    assert extended.finished(extended.view()) is None
+    now += 3600
+    assert extended.run(max_seconds=5) == "the wall-clock limit was reached"
+
+
+def test_wall_clock_expiring_during_submission_stops_the_batch(tmp_path, monkeypatch):
+    folder = search(tmp_path, budget__wall_clock_hours=1, budget__evaluations=4, compute__gpus=3)
+    now = 1_700_000_020.125
+    monkeypatch.setattr(time, "time", lambda: now)
+    c = Controller(folder, "t")
+    c.begin()
+    c.queue(dict(c.pending[0]))
+
+    def submit(run):
+        nonlocal now
+        now += 3600
+
+    with patch.object(c, "submit", side_effect=submit) as jobs, patch.object(c.writers, "start") as writers:
+        c.start(c.view())
+        jobs.assert_called_once()
+        writers.assert_not_called()
+    assert len(c.pending) == 1
+
+
+def test_legacy_wall_clock_start_uses_init_time_or_local_minutes(tmp_path, monkeypatch):
+    folder = search(tmp_path, budget__wall_clock_hours=1)
+    path = tmp_path / "search" / "runs" / "t" / "run.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"started": "2023-01-10 12:00"}))
+    start = time.mktime(time.strptime("2023-01-10 12:00", "%Y-%m-%d %H:%M"))
+    monkeypatch.setattr(time, "time", lambda: start + 3600)
+    legacy = Controller(folder, "t")
+    assert legacy.finished(legacy.view()) == "the wall-clock limit was reached"
+    legacy.ledger({"kind": "init", "t": start + 42})
+    precise = Controller(folder, "t")
+    assert precise.finished(precise.view()) is None
+    assert precise.started == start + 42
+
+
+def test_calls_waiting_for_a_worker_or_retry_do_not_start_after_expiry(tmp_path, monkeypatch):
+    folder = search(tmp_path, budget__wall_clock_hours=1, agents__max_concurrent_calls=1)
+    c = Controller(folder, "t")
+    c.begin()
+    client = c.agents.client
+    now = c.started
+    monkeypatch.setattr(time, "time", lambda: now)
+    release = Event()
+    try:
+        with patch.object(client.backend, "call", side_effect=TransientError("try later")) as call:
+            c.pool.submit(release.wait, 5)
+            queued = c.pool.submit(c.agents.call, "analyst", {})
+            now += 3600
+            release.set()
+            with pytest.raises(AgentsUnavailable):
+                queued.result(timeout=5)
+            call.assert_not_called()
+
+            now -= 1
+            def expire(delay):
+                nonlocal now
+                now += 1
+
+            monkeypatch.setattr(time, "sleep", expire)
+            with pytest.raises(AgentsUnavailable):
+                c.agents.call("analyst", {})
+            call.assert_called_once()
+        assert c.agents.count == client.calls_used == 0 and not c.store.read("calls")
+    finally:
+        release.set()
+        c.pool.shutdown()
+
+
+def test_max_seconds_counts_only_the_current_invocation(tmp_path, monkeypatch):
+    folder = search(tmp_path, budget__wall_clock_hours=2, audit__reviews="none")
+    now = 1_700_000_020.125
+    monkeypatch.setattr(time, "time", lambda: now)
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    first = Controller(folder, "t")
+    monkeypatch.setattr(first, "turn", lambda: "interrupted")
+    first.run()
+    now += 3600
+    resumed = Controller(folder, "t", poll=3)
+    turns = []
+
+    def sleep(seconds):
+        nonlocal now
+        assert seconds > 0 and len(turns) <= 2
+        now += seconds
+
+    monkeypatch.setattr(time, "sleep", sleep)
+    monkeypatch.setattr(resumed, "turn", lambda: turns.append(now))
+    assert resumed.run(max_seconds=5) == "interrupted"
+    assert turns == [first.started + 3600, first.started + 3603]
+    assert now == first.started + 3605
 
 
 def test_interruption_saves_the_active_writer_and_cancels_the_queue(tmp_path, monkeypatch):

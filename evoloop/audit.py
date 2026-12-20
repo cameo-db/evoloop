@@ -14,11 +14,16 @@ The scorecard judges what a role stated against what happened. It does not show 
 have been without the role; that takes a stretch of the run with the role switched off."""
 from __future__ import annotations
 
+import hashlib
+import json
+import math
+import os
 from typing import Any, Dict, List, Optional
 
+from . import space
 from .agents import AgentError, Agents, call_totals, forecast_score
 from .schedule import credit
-from .store import Store, View, cached_score, finite_number
+from .store import SEARCH_PURPOSES, Store, View, cached_score, finite_number, order, read_json
 
 
 def spearman(pairs: List[Any]) -> Optional[float]:
@@ -175,6 +180,8 @@ def analyst_runs_shown(context: Dict[str, Any]) -> List[str]:
                 if item.get("run"):
                     ids.append(item["run"])
                 ids.extend(fit["run"] for fit in item.get("fits") or [] if isinstance(fit, dict) and fit.get("run"))
+    for change in context.get("replicated_changes") or []:
+        ids.extend(change["evidence"])
     return list(dict.fromkeys(ids))
 
 
@@ -208,11 +215,120 @@ def analysis_results(view: View) -> List[Dict[str, Any]]:
     return sorted(seen, key=lambda r: r.get("ended", 0))
 
 
+def _change(store: Store, parent: dict, child: dict) -> Optional[tuple]:
+    """Identify the edit from the saved designs, independently of the writer's account."""
+    a, b = (read_json(os.path.join(store.dir, "candidates", r["candidate"], "blocks.json")) for r in (parent, child))
+    if not isinstance(a, dict) or not isinstance(b, dict) or a.keys() != b.keys():
+        return None
+    changed = [name for name in a if a[name] != b[name]]
+    if len(changed) != 1:
+        return None
+    name, = changed
+    if not isinstance(a[name], str) or not isinstance(b[name], str):
+        return None
+    before, after = parent.get("settings"), child.get("settings")
+    if before == after:
+        return ("block", name, a[name], b[name])
+    # Two designs can make the same setting change against different backgrounds.
+    try:
+        (var, old), (new_var, new) = (space.parse_params(block[name]) for block in (a, b))
+    except space.SpaceError:
+        return None
+    if var != new_var or old.keys() != new.keys():
+        return None
+    keys = [k for k in old if repr(old[k]) != repr(new[k])]
+    if len(keys) == 1 and isinstance(before, dict) and isinstance(after, dict):
+        key, = keys
+        field = name + "." + key
+        if before.get(field) == old[key] and {**before, field: new[key]} == after:
+            return ("setting", field, old[key], new[key])
+    return None
+
+
+def _replications(store: Store, view: View) -> List[dict]:
+    """Consider every comparable pair, so an analyst cannot omit a contrary result."""
+    def eligible(r: dict) -> bool:
+        cid = r.get("candidate")
+        sources = r.get("sources")
+        return (r.get("purpose") in SEARCH_PURPOSES and view.full_value(r) is not None
+                and isinstance(cid, str) and cid.isidentifier() and view.run_of(cid) is r
+                and r.get("job") and finite_number(r.get("charge")) and r["charge"] > 0
+                and r.get("inherited_checkpoint") is False and isinstance(r.get("variables"), dict)
+                and all(finite_number(r.get(k)) for k in ("seed", "allowance", "data_fraction"))
+                and isinstance(sources, dict) and all(sources.get(k) for k in ("frozen", "adapter", "command")))
+
+    def protocol(r: dict) -> tuple:
+        sources = r["sources"]
+        return (r["seed"], r["allowance"], r["variables"], r["data_fraction"],
+                sources["frozen"], sources["adapter"], sources["command"])
+
+    groups: Dict[str, List[dict]] = {}
+    for child in view.search_runs():
+        history = child["history"]
+        rid = history.get("parent")
+        parent = view.runs.get(rid) if isinstance(rid, str) else None
+        lineage = history.get("lineage")
+        if (not parent or not lineage or lineage != parent["history"].get("lineage")
+                or history.get("mode") != "local" or history.get("second_parent") or order(parent) >= order(child)
+                or not eligible(parent) or not eligible(child) or protocol(parent) != protocol(child)):
+            continue
+        change = _change(store, parent, child)
+        if change:
+            groups.setdefault(json.dumps(change), []).append({
+                "lineage": lineage, "parent": parent["id"], "child": child["id"],
+                "before": parent["performance"]["score"], "after": child["performance"]["score"],
+                "gain": view.full_value(child) - view.full_value(parent)})
+
+    facts = []
+    for edit, pairs in groups.items():
+        if len({p["lineage"] for p in pairs}) < 2:
+            continue
+        ids = [p[key] for p in pairs for key in ("parent", "child")]
+        runs = [view.runs[rid] for rid in ids]
+        if (len({r.get("key") or r["candidate"] for r in runs}) != len(ids)
+                or any(protocol(r) != protocol(runs[0]) for r in runs)):
+            continue
+        sign = 1 if pairs[0]["gain"] > 0 else -1
+        smallest = min(sign * p["gain"] for p in pairs)
+        if smallest <= view.noise or math.isclose(smallest, view.noise, rel_tol=1e-12):
+            continue
+        kind, name, old, new = json.loads(edit)
+        digest = hashlib.sha256(edit.encode()).hexdigest()
+        detail = "from %r to %r" % (old, new)
+        if len(detail) > 150:
+            detail = "(edit %s)" % digest[:12]
+        effect = "improved" if sign > 0 else "worsened"
+        statement = "The objective %s in separate lineages after changing %s %r %s." % (effect, kind, name, detail)
+        facts.append(dict(statement=statement, evidence=ids, comparisons=pairs, edit=digest))
+    return facts
+
+
+def lessons(store: Store, view: View, facts: Optional[List[dict]] = None) -> List[dict]:
+    """Recheck support against the current record without rewriting the historical judgement."""
+    rows = store.read("knowledge")
+    for row in rows:
+        if row.get("status") != "supported" or not isinstance(row.get("comparisons"), list):
+            row["status"] = "tentative"
+            continue
+        if facts is None:
+            facts = _replications(store, view)
+        fact = next((f for f in facts if f["edit"] == row.get("edit")), None)
+        if fact and row.get("statement") == fact["statement"]:
+            cited = [p for p in fact["comparisons"] if p in row["comparisons"]]
+            if (len({p["lineage"] for p in cited}) >= 2 and cited == row["comparisons"]
+                    and row.get("evidence") == [p[key] for p in cited for key in ("parent", "child")]):
+                continue
+        row["status"] = "tentative"
+    return rows
+
+
 def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: Dict[str, Any], since: int) -> bool:
     """The analyst's turn: lessons from the results since its last call, and questions for the person."""
     runs = [r for r in analysis_results(view)[since:] if not cached_score(r)]
     if not runs:
         return True
+    facts = _replications(store, view)
+    new = {r["id"] for r in runs}
     context = {
         "objective": settings["objective"], "noise_floor": view.noise,
         "results": [{"run": r["id"], "candidate": r.get("candidate"), "lineage": r["history"].get("lineage"),
@@ -223,8 +339,9 @@ def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: D
                      "parent": r["history"].get("parent")} for r in runs],
         "leaderboard": [designer.summary(view, c["id"]) for c in view.scored()[:10]],
         "families": family_counts(view),
+        "replicated_changes": [f for f in facts if new.intersection(f["evidence"])],
         "lessons_so_far": [{"id": l["id"], "statement": l["statement"], "status": l["status"]}
-                           for l in store.read("knowledge")][-30:]}
+                           for l in lessons(store, view, facts)][-30:]}
     _parent_results(context, runs, view)
     if settings["variation"].get("approaches") == "evolve":
         from . import approaches
@@ -245,14 +362,13 @@ def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: D
             evidence = [e for e in cited if isinstance(e, str) and e in visible and e in view.runs]
             if not evidence:  # Preserve the raw reply, but do not teach an ungrounded claim.
                 continue
-            # A shared baseline, failed job or older protocol cannot count as replication.
-            lineages = {r["history"].get("lineage") for r in (view.runs[e] for e in evidence)
-                        if r.get("purpose", "search") in ("search", "trial") and view.full_value(r) is not None}
-            lineages.discard(None)
-            supported = lesson.get("status") == "supported" and len(lineages) >= 2 and len(evidence) == len(cited)
-            status = "supported" if supported else "tentative"
-            store.append("knowledge", {"id": "K%d" % (len(store.read("knowledge")) + 1), "statement": str(lesson["statement"])[:600],
-                                       "status": status, "evidence": evidence, "call": output.get("_call")})
+            record = dict(statement=str(lesson["statement"])[:600], status="tentative", evidence=evidence)
+            if lesson.get("status") == "supported" and len(evidence) == len(cited):
+                for fact in context["replicated_changes"]:
+                    if lesson["statement"] == fact["statement"] and sorted(evidence) == sorted(fact["evidence"]):
+                        record.update(fact, status="supported")
+                        break
+            store.append("knowledge", dict(record, id="K%d" % (len(store.read("knowledge")) + 1), call=output.get("_call")))
     if output.get("new_approach"):
         from . import approaches
         approaches.add(store, view, settings, [output["new_approach"]], output.get("_call"))

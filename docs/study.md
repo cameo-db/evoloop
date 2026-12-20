@@ -95,6 +95,17 @@ format, version 0.4, with four parts:
 | `training` | each recipe: its settings and the training code as text |
 | `runs` | each run: model, recipe, seed, history, performance |
 
+Before submitting a job, the controller saves the text of the marked model and training files,
+the adapter's text files and the run command. Identical files share storage. A later `rehash`
+leaves these snapshots intact. If the same design runs with different code, the export gives the
+changed model or recipe its own ID and links each score to the version used. The search keeps
+its original IDs. Binary dependencies, datasets and unmarked helper files are outside this snapshot.
+
+A missing or damaged snapshot is shown as `"not_reported"`. For jobs from older versions without
+snapshots, export can reconstruct the files from the saved blocks only if the original project
+hash still matches and the run has no approved rehash. Cached scores have no local job source.
+Only [lessons with verified comparisons](auditing.md#evidence-for-lessons) appear in the findings.
+
 The run's own stores are already in that shape, so the file is an export. What the run does not know
 is written as `"not_reported"`; nothing is filled in. `evoloop study` prints the star the file is on
 course for and what stands in the way of the next:

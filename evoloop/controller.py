@@ -43,6 +43,18 @@ SLOW_TURN = 60.0   # seconds one turn may take before it is reported: nothing is
 IDEA_CODE = 12000      # characters of an idea's code that are kept and shown
 
 
+def _run_started(info: Dict[str, Any], ledger: List[Dict[str, Any]]) -> float:
+    """Older runs recorded the exact start in the ledger and only local minutes in run.json."""
+    if finite_number(info.get("started_t")):
+        return info["started_t"]
+    for entry in ledger:
+        if entry.get("kind") == "init" and finite_number(entry.get("t")):
+            return entry["t"]
+    if info.get("started"):
+        return time.mktime(time.strptime(info["started"], "%Y-%m-%d %H:%M"))
+    return time.time()
+
+
 class Controller:
     def __init__(self, folder: str, name: str, backend: Any = None, agent_backend: Any = None, poll: Optional[float] = None):
         self.folder = os.path.abspath(folder)
@@ -53,7 +65,8 @@ class Controller:
         self.info = read_json(os.path.join(self.run_dir, "run.json"), {}) or {}
         if self.info.get("brief"):
             self.brief = self.info["brief"]   # a run keeps the brief it started with; changes go through the ledger
-        self.settings, self.sources = form.resolve(self.brief, self.store.merged_list("ledger"), self.folder)
+        ledger = self.store.merged_list("ledger")
+        self.settings, self.sources = form.resolve(self.brief, ledger, self.folder)
         self.agents = Agents(self.settings, self.folder, self.store, backend=agent_backend)
         self.designer = Designer(self.folder, self.run_dir, self.store, self.agents, seed=int(self.settings["evaluation"]["seed"]))
         self.backend = backend or jobs.make(self.settings)
@@ -72,7 +85,7 @@ class Controller:
         self.code_checked = 0.0
         self.draining = False
         self.stop_now = False
-        self.started = time.time()
+        self.started = _run_started(self.info, ledger)
         self.state = read_json(os.path.join(self.run_dir, "controller.json"), {}) or {}
         for key in ("analysed", "rechecked", "noise_queued", "period", "met_at", "governed_at"):
             self.state.setdefault(key, 0)
@@ -86,7 +99,9 @@ class Controller:
     # --- starting --------------------------------------------------------------------------------
     def begin(self) -> None:
         """Start a new run: freeze the brief and the base, record the person's own words, queue the baseline."""
+        self.agents.client.stop_requested = self._must_drain
         if self.info:
+            self.info["started_t"] = self.started
             return
         if not form.confirmed(self.brief):
             raise form.BriefError("the brief is not confirmed (run `evoloop brief --confirm NAME` after reading `evoloop plan`)")
@@ -100,7 +115,9 @@ class Controller:
         if moved:      # what was confirmed is what runs: an edit made after confirming is read and confirmed first
             raise form.BriefError("the skill file of %s changed after the brief was confirmed. Read `evoloop plan`, then "
                                   "confirm again (`evoloop brief --confirm NAME`)" % ", ".join(moved))
-        self.info = {"name": self.name, "started": time.strftime("%Y-%m-%d %H:%M"), "brief": self.brief,
+        self.started = time.time()
+        self.info = {"name": self.name, "started": time.strftime("%Y-%m-%d %H:%M", time.localtime(self.started)),
+                     "started_t": self.started, "brief": self.brief,
                      "frozen": self.frozen_now(), "status": "running"}
         write_json(os.path.join(self.run_dir, "run.json"), self.info)
         by = (self.brief.get("status") or {}).get("confirmed_by")
@@ -290,15 +307,21 @@ class Controller:
         out, work = self.out_dir(run), os.path.join(self.run_dir, "work", run["id"])
         os.makedirs(out, exist_ok=True)
         os.makedirs(self.checkpoint_dir(run), exist_ok=True)
+        sources = run.get("sources")
         if not os.path.isdir(work):
             space.materialize(os.path.join(self.folder, "base"), os.path.join(self.folder, "adapter"),
                               self.designer.blocks(run["candidate"]), work)
+            sources = None
+        if not sources:  # Retries of a materialized job keep its original files, excluding job output.
+            sources = study.capture(self, work)
         env = jobs.environment(run, out, self.checkpoint_dir(run), self.settings)
         parent = self.store.merged("runs").get(run["history"].get("parent")) if self.settings["evaluation"].get("inherit_weights") else None
         if parent and run.get("purpose", "search") in ("search", "trial") and os.path.isdir(self.checkpoint_dir(parent)):
             # The child may start from what its parent learned; the adapter decides what fits and loads it.
             env["EVO_PARENT_CHECKPOINT_DIR"] = self.checkpoint_dir(parent)
         seat = next((s for s in self.state["seats"] if s.get("gpu_type") == jobs.gpu_type_for(run, self.settings["compute"])), None)
+        if self._must_drain():  # Preparing the work directory can take us past the deadline.
+            return
         try:
             if seat is not None:      # a job already in the queue is waiting for a design: this one takes its place there
                 self.backend.assign(seat, run, work, env, self.settings)
@@ -314,7 +337,9 @@ class Controller:
             self.blocked = "a job could not be submitted: %s" % str(exc)[:200]
             return
         self.submit_failures, self.blocked = 0, None
-        self.update(run["id"], job=job, variables=dict(self.settings["evaluation"].get("variables") or {}), allowance=float(run.get("allowance") or self.settings["evaluation"]["allowance"]),
+        self.update(run["id"], job=job, sources=sources, variables=dict(self.settings["evaluation"].get("variables") or {}),
+                    data_fraction=self.settings["data"]["fraction"], inherited_checkpoint="EVO_PARENT_CHECKPOINT_DIR" in env,
+                    allowance=float(run.get("allowance") or self.settings["evaluation"]["allowance"]),
                     performance={"status": "queued"})
 
     def stop_run(self, run_id: str, who: Any, why: Any) -> None:
@@ -398,7 +423,7 @@ class Controller:
         job = run.get("job") or {}
         done = int(job.get("replaced") or 0)
         if not self.settings["compute"].get("refresh_waiting") or run.get("restarts") or run.get("running_since") \
-                or done >= REPLACEMENTS or self.draining or self.agents.available() \
+                or done >= REPLACEMENTS or self._must_drain() or self.agents.available() \
                 or strategist.reserve_reached(self.agents, self.settings):
             return
         why, withdraw = self.superseded(run, view), getattr(self.backend, "withdraw", None)
@@ -433,7 +458,7 @@ class Controller:
         return max(STOP_GRACE, 2.0 * (last - began) / max(1, reports - int(run.get("reports_at_start") or 0)))
 
     def follow(self, view: View) -> None:
-        self.tidy_seats(close=self.draining)
+        self.tidy_seats(close=self._must_drain())
         for run in view.in_flight():
             if not run.get("job"):
                 if run["performance"].get("status") == "designed" and run["id"] not in [p["id"] for p in self.pending]:
@@ -793,6 +818,11 @@ class Controller:
         best = view.best()
         return threshold is not None and best is not None and best["value"] >= view.sign * float(threshold)
 
+    def _must_drain(self) -> bool:
+        """An edited limit still counts from the original start, including time spent paused."""
+        hours = self.settings["budget"].get("wall_clock_hours")
+        return self.draining or (hours not in form.EMPTY and time.time() - self.started >= float(hours) * 3600)
+
     def start(self, view: View) -> None:
         if time.time() - self.code_checked > 60:   # the frozen code is looked at again every minute
             self.code_changed = self.frozen_fault()
@@ -805,7 +835,7 @@ class Controller:
         started = [r for r in in_flight if r.get("job")]
         funded = self.funded_slots(view)
         free = self.capacity() - len(started) - len(self.writers)
-        if self.draining or self.blocked or self.unmeasured or self.passed(view) or self.stop_now:
+        if self._must_drain() or self.blocked or self.unmeasured or self.passed(view) or self.stop_now:
             return
         # Imports, refits and jobs saved on interruption take priority over new designs.
         submitted = self._submit_pending(view, min(free, funded - len(started)))
@@ -824,7 +854,7 @@ class Controller:
             usual = jobs.gpu_type_for({}, compute)
             queued = [r for r in started if r["performance"].get("status") == "queued"]
             waiting = sum(jobs.gpu_type_for(r, compute) == usual for r in queued + submitted)
-        if waiting >= int(compute["max_waiting"]):
+        if waiting >= int(compute["max_waiting"]) or self._must_drain():
             return
         self.writers.start(self.pool, view, self.settings, slots)
 
@@ -835,7 +865,7 @@ class Controller:
         replacing = view.replacing_runs(self.settings)
         self.pending.sort(key=lambda r: (r["id"] not in replacing, r.get("purpose") != "final"))
         submitted = []
-        while self.pending and len(submitted) < slots and not self.blocked:
+        while self.pending and len(submitted) < slots and not self.blocked and not self._must_drain():
             run = self.pending.pop(0)
             self.submit(run)
             submitted.append(run)
@@ -932,7 +962,7 @@ class Controller:
         return ready
 
     def _can_advise(self, role: str, *, asked: bool = False) -> bool:
-        if self.draining or self.stop_now or self.agents.available():
+        if self._must_drain() or self.stop_now or self.agents.available():
             return False
         if role != "review" and any(kind == role for kind, _, _ in self.side):
             return False
@@ -943,7 +973,7 @@ class Controller:
             if kind == "analyst":
                 self._finish_analysis(future, since)
         pending_before = len(self.pending)
-        slots = 0 if self.draining or self.stop_now or self.passed(view) else self._unreserved(view)
+        slots = 0 if self._must_drain() or self.stop_now or self.passed(view) else self._unreserved(view)
         if int(self.settings["_period"]) > int(self.state["period"]):
             slots -= self._start_period(view, slots)
         designs = [r for r in view.runs.values() if r["performance"].get("status") in SCORED
@@ -1283,19 +1313,16 @@ class Controller:
         budget = float(self.settings["budget"]["evaluations"] or 0)
         funded = self.funded_slots(view)
         # A saved but unstarted job may be resumed if the budget is extended.
-        waiting = (self.pending and not (self.draining or self.blocked or self.unmeasured or self.code_changed
+        draining = self._must_drain()
+        waiting = (self.pending and not (draining or self.blocked or self.unmeasured or self.code_changed
                                         or not funded or self.passed(view)))
         idle = not started and not self.writers and not waiting
         if self.stop_now:
             return "interrupted"
-        hours = self.settings["budget"].get("wall_clock_hours")
-        if hours and time.time() - self.started > float(hours) * 3600:
-            self.draining = True
         if not idle:
             return None
-        if self.draining:
-            return "stopped by the person" if any(e.get("kind") == "stop" and e.get("drain") for e in self.store.read("ledger")) \
-                else "the wall-clock limit was reached"
+        if draining:
+            return "stopped by the person" if self.draining else "the wall-clock limit was reached"
         if self.code_changed:
             return "paused: %s" % self.code_changed
         self.unmeasured = [m for m in self.unmeasured if m in (self.settings.get("limits") or {})]
@@ -1349,9 +1376,6 @@ class Controller:
         timed("requests", self.refresh)
         approaches.sync(self.store, self.settings)
         self.note_skill()
-        hours = self.settings["budget"].get("wall_clock_hours")
-        if hours and time.time() - self.started >= float(hours) * 3600:
-            self.draining = True
         view = timed("reading the records", self.view)
         timed("checking jobs", self.follow, view)
         view = timed("collecting results", self.collect, timed("reading the records", self.view))
@@ -1367,6 +1391,7 @@ class Controller:
         return self.finished(view)
 
     def run(self, max_seconds: Optional[float] = None) -> str:
+        deadline = None if max_seconds is None else time.monotonic() + max_seconds
         if jobs.in_block(self.settings["compute"]) and not os.environ.get("SLURM_JOB_ID"):
             raise RuntimeError(
                 "this search holds one block of GPUs (compute.allocation: block), so it runs inside a Slurm job: write the "
@@ -1392,12 +1417,15 @@ class Controller:
         reason = None
         try:
             while reason is None:
+                if deadline is not None and time.monotonic() >= deadline:
+                    reason = "interrupted"
+                    break
                 reason = self.turn()
                 if reason is None:
-                    if max_seconds is not None and time.time() - self.started > max_seconds:
-                        reason = "interrupted"
-                        break
-                    time.sleep(self.poll_seconds)
+                    delay = self.poll_seconds
+                    if deadline is not None:
+                        delay = min(delay, max(0.0, deadline - time.monotonic()))
+                    time.sleep(delay)
             if reason == "interrupted" and self.writers:
                 self.collect(self.view(), interrupt=True)
         finally:

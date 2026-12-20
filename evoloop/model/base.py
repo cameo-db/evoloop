@@ -9,7 +9,7 @@ import random
 import re
 import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..store import finite_number
 from .quota import QUOTA_PATTERN, QUOTA_RETRY_SECONDS, quota_reset_time  # noqa: F401
@@ -127,6 +127,7 @@ class ModelClient:
         self.paused_until = 0.0      # set by a spend/usage-limit refusal: no call is made before then
         self.pause_reason = ""
         self.unavailable: Optional[str] = None
+        self.stop_requested: Optional[Callable[[], bool]] = None
         self._slots = threading.Semaphore(max_concurrent)
         self._lock = threading.Lock()
 
@@ -151,6 +152,8 @@ class ModelClient:
                         time.strftime("%Y-%m-%d %H:%M", time.localtime(self.paused_until)), str(exc)[:200])
 
     def _check_pause(self) -> None:
+        if self.stop_requested and self.stop_requested():
+            raise BudgetExceeded("the search has stopped starting new calls")
         if self.unavailable:
             raise BackendUnavailable(self.unavailable)
         if self.paused_until > time.time():
@@ -182,7 +185,7 @@ class ModelClient:
                             self._check_pause()
                     reply, usage = self.backend.call(role, system, user, schema, context)
                     break
-                except (BackendUnavailable, QuotaExhausted) as exc:
+                except (BackendUnavailable, QuotaExhausted, BudgetExceeded) as exc:
                     with self._lock:
                         self.calls_used -= 1
                         if isinstance(exc, BackendUnavailable):

@@ -7,14 +7,16 @@ settings and seed), so this is an export, not a translation. What the run does n
 stay in the ledger beside the file and are summarised under `experiment.search.method`."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from . import form, space
+from . import audit, form, space
 from .agents import spend
-from .store import ENDED, View, cached_score, evaluation_count, finite_number, write_json
+from .store import ENDED, View, cached_score, evaluation_count, finite_number, read_json, write_json
 
 NOT = "not_reported"
 FORMAT_VERSION = "0.4"
@@ -73,9 +75,94 @@ def warm_summary(warm: Dict[str, Any]) -> str:
         best["candidate"], best["run"], best["score"])
 
 
-def build(controller: Any, view: View) -> Dict[str, Any]:
-    s, designer, store = controller.settings, controller.designer, controller.store
+def _digest(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def capture(controller: Any, work: str) -> Dict[str, Any]:
+    """Pin the marked files and adapter before the job runs. Identical text is stored once per search."""
+    directory = os.path.join(controller.run_dir, "sources")
+    os.makedirs(directory, exist_ok=True)
+
+    def save(value: Any) -> str:
+        key = _digest(value)
+        path = os.path.join(directory, key + ".json")
+        if not os.path.exists(path):
+            write_json(path, value)
+        return key
+
+    # The working copy already contains the candidate's blocks, including any settings in the same file.
+    sources = {part: save(space.spliced_text(work, controller.designer.table, {}, part, controller.settings) or NOT)
+               for part in ("model", "recipe")}
+    return dict(sources, adapter=save(adapter_files(work)), command=controller.settings["run_command"],
+                frozen=controller.info.get("frozen"))
+
+
+def _read_source(directory: str, key: Optional[str]) -> Any:
+    if not isinstance(key, str) or not re.fullmatch("[a-f0-9]{64}", key):
+        return NOT
+    value = read_json(os.path.join(directory, "sources", key + ".json"))
+    return value if value is not None and _digest(value) == key else NOT
+
+
+def _export_sources(controller: Any, view: View) -> Tuple[List[dict], dict]:
+    """Load each distinct source once. Reconstruct legacy jobs only against an unchanged original project."""
+    runs = sorted(view.runs.values(), key=lambda r: int(r["id"][1:]))
+    texts = {}
+    legacy = []
+    for i, run in enumerate(runs):
+        if "sources" not in run and run.get("job") and run.get("candidate"):
+            legacy.append(i)
+        for part in ("model", "recipe", "adapter"):
+            key = (run.get("sources") or {}).get(part)
+            if key and key not in texts:
+                texts[key] = _read_source(controller.run_dir, key)
+    frozen = controller.info.get("frozen")
+    if not legacy or not frozen or any(e.get("kind") == "rehash" and e.get("status") == "applied"
+                                       for e in controller.store.read("ledger")) or controller.frozen_now() != frozen:
+        return runs, texts
+
+    def remember(value: Any) -> str:
+        key = _digest(value)
+        texts[key] = value
+        return key
+
     base = os.path.join(controller.folder, "base")
+    adapter = remember(adapter_files(controller.folder))
+    for i in legacy:
+        blocks = controller.designer.blocks(runs[i]["candidate"])
+        if blocks:
+            source = {part: remember(space.spliced_text(base, controller.designer.table, blocks, part, controller.settings) or NOT)
+                      for part in ("model", "recipe")}
+            runs[i] = dict(runs[i], sources=dict(source, adapter=adapter, command=controller.settings["run_command"]))
+    return runs, texts
+
+
+def _versions(records: Dict[str, Any], runs: List[Dict[str, Any]], part: str) -> Tuple[dict, dict]:
+    """Split a shared model or recipe ID only when its exported source differs. Keep the search IDs intact."""
+    versions, refs = {}, {}
+    next_id = max((int(k[1:]) for k in records), default=0) + 1
+    fields = ("model",) if part == "model" else ("recipe", "adapter", "command")
+    groups: Dict[str, dict] = {key: {} for key in records}
+    for run in runs:
+        key = run.get(part)
+        if key in groups:
+            source = run.get("sources") or {}
+            version = tuple(source.get(k) for k in fields)
+            groups[key].setdefault(version, []).append(run)
+    for key, group in groups.items():
+        for i, fits in enumerate(group.values() or [[]]):
+            label = key
+            if i:
+                label = key[0] + str(next_id)
+                next_id += 1
+            versions[label] = (records[key], fits)
+            refs.update((r["id"], label) for r in fits)
+    return versions, refs
+
+
+def build(controller: Any, view: View) -> Dict[str, Any]:
+    s, store = controller.settings, controller.store
     best = view.best()
     lineages = view.lineages()
     local = [r for r in view.runs.values() if not cached_score(r)]
@@ -112,39 +199,49 @@ def build(controller: Any, view: View) -> Dict[str, Any]:
                    "lineages": [{"id": l["id"], "name": l["id"], "family": or_not(l["family"]), "parents": l["parents"]}
                                 for l in lineages.values()]},
         "conclusions": {"best_run": view.evaluation_of(best["id"])["id"] if best else NOT,
-                        "findings": [l["statement"] for l in store.read("knowledge") if l.get("status") == "supported"],
+                        "findings": [l["statement"] for l in audit.lessons(store, view) if l["status"] == "supported"],
                         "open_questions": [q["question"] for q in store.read("questions") if q.get("status") == "open"]},
     }
+    ordered, texts = _export_sources(controller, view)
+    model_versions, model_refs = _versions(view.models, ordered, "model")
+    recipe_versions, recipe_refs = _versions(view.recipes, ordered, "recipe")
     models = []
-    for model in view.models.values():
-        blocks = designer.blocks(model.get("candidate")) if model.get("candidate") else {}
-        speed = next(((r["performance"].get("inference_speed")) for r in local
-                      if r.get("model") == model["id"] and r["performance"].get("inference_speed")), None)
-        models.append({"id": model["id"], "name": model.get("name") or model["id"], "family": or_not(model.get("family")),
-                       "parent": model.get("parent"), "inputs": NOT, "outputs": NOT,
-                       "code": space.spliced_text(base, designer.table, blocks, "model", s) if blocks else NOT,
+    for label, (model, fits) in model_versions.items():
+        source = (fits[0].get("sources") or {}) if fits else {}
+        speed = next((r["performance"]["inference_speed"] for r in fits
+                      if not cached_score(r) and r["performance"].get("inference_speed")), None)
+        parent = model.get("parent")
+        if fits and parent:
+            parent_run = fits[0]["history"].get("parent")
+            if view.runs.get(parent_run, {}).get("model") == parent:
+                parent = model_refs.get(parent_run, parent)
+        models.append({"id": label, "name": model.get("name") or label, "family": or_not(model.get("family")),
+                       "parent": parent, "inputs": NOT, "outputs": NOT,
+                       "code": texts.get(source.get("model"), NOT),
                        "inference_speed": speed if isinstance(speed, dict) else ({"examples_per_s": speed} if speed else NOT)})
     training = {}
-    for recipe in view.recipes.values():
-        blocks = designer.blocks(recipe.get("candidate")) if recipe.get("candidate") else {}
-        resolved = next((r["captured"].get("training") for r in local
-                         if r.get("recipe") == recipe["id"] and isinstance(r.get("captured"), dict)
+    for label, (_, fits) in recipe_versions.items():
+        first = fits[0] if fits else {}
+        source = first.get("sources") or {}
+        resolved = next((r["captured"].get("training") for r in fits
+                         if not cached_score(r) and isinstance(r.get("captured"), dict)
                          and r["captured"].get("training")), None) or {}
-        training[recipe["id"]] = {
-            "settings": space.all_params(designer.table, blocks), "loss": resolved.get("loss", NOT),
+        training[label] = {
+            "settings": first.get("settings") or {}, "loss": resolved.get("loss", NOT),
             "schedules": resolved.get("schedules", NOT), "early_stopping": resolved.get("early_stopping", NOT),
             "checkpoint": resolved.get("checkpoint", NOT), "shuffle": resolved.get("shuffle", NOT),
             "augmentation": resolved.get("augmentation", NOT), "init": resolved.get("init", "random"),
-            "code": {"entry_point": NOT, "command": s["run_command"],
-                     "script": space.spliced_text(base, designer.table, blocks, "recipe", s) or NOT if blocks else NOT,
-                     "files": adapter_files(controller.folder)}}
+            "code": {"entry_point": NOT, "command": source.get("command", NOT),
+                     "script": texts.get(source.get("recipe"), NOT),
+                     "files": texts.get(source.get("adapter"), NOT)}}
     runs = []
-    for run in sorted(view.runs.values(), key=lambda r: int(r["id"][1:])):
+    for run in ordered:
         perf, h = run["performance"], run["history"]
         status = perf.get("status") if perf.get("status") in ENDED else "not_run"
-        recipe_settings = training.get(run.get("recipe"), {}).get("settings") or {}
+        recipe = recipe_refs.get(run["id"], run.get("recipe") or NOT)
+        recipe_settings = training.get(recipe, {}).get("settings") or {}
         entry: Dict[str, Any] = {
-            "id": run["id"], "model": run.get("model") or NOT, "training": run.get("recipe") or NOT, "seed": run.get("seed"),
+            "id": run["id"], "model": model_refs.get(run["id"], run.get("model") or NOT), "training": recipe, "seed": run.get("seed"),
             "kind": "finetune" if run.get("continue_from") else "train",
             "settings": {k: v for k, v in (run.get("settings") or {}).items() if recipe_settings.get(k) != v},
             "history": {"lineage": h.get("lineage"), "parent": h.get("parent"), "move": MOVES.get(h.get("move"), h.get("move")),
@@ -252,7 +349,7 @@ def ranked(study: Dict[str, Any]) -> List[Dict[str, Any]]:
                                       "parameters": perf.get("parameters")}
     out = []
     for model in study["models"]:
-        if model.get("id") in best and isinstance(model.get("code"), str):
+        if model.get("id") in best and isinstance(model.get("code"), str) and model["code"] != NOT:
             mine = best[model["id"]]
             script = ((training.get(mine["training"]) or {}).get("code") or {}).get("script")
             out.append({"model": model["id"], "name": model.get("name") or model["id"], "family": model.get("family"),

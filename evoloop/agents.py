@@ -106,10 +106,11 @@ Output: {"reasoning": "...", "note": "...", "followed_notes": [], "proposals": [
 
 ANALYST = """## Your role: analyst
 
-You read the results since the last analysis and write what the search has learned. A lesson is `supported` only \
-when the same change did the same thing in two different lineages; otherwise it is `tentative`, an idea worth \
-testing and never a constraint. Cite run ids as evidence. If something needs the person's decision, add a question \
-with the default you would take; the run does not wait for the answer.
+You read the results since the last analysis and write what the search has learned. To mark a lesson `supported`, \
+select a useful observation from `replicated_changes` and copy its statement and complete evidence list exactly. \
+Each comparison shows the measured before and after scores. Positive gain means better for this objective. \
+All interpretations, explanations and other patterns are `tentative`, ideas worth testing and never constraints. \
+Cite run IDs as evidence. If something needs the person's decision, add a question with the default you would take.
 
 `approaches`, when present, are ways of working handed to the writers, one per slot, each with how the designs \
 written under it did (`none` is no approach). If the results suggest a way of working that is not there, you may \
@@ -122,7 +123,7 @@ under `same_family` with the one label to keep; they are then counted as one fam
 the same thing: families that differ in kind stay apart. Leave the list empty when there is nothing to merge.
 
 Output: {"reasoning": "...", "note": "...", "followed_notes": [], "lessons": [{"statement": "...", \
-"status": "supported | tentative", "evidence": ["R3", "R9"]}], "questions": [{"question": "...", "default": "..."}], \
+"status": "supported | tentative", "evidence": ["R3", "R4", "R9", "R10"]}], "questions": [{"question": "...", "default": "..."}], \
 "new_approach": null, "same_family": [{"labels": ["label one", "label two"], "keep": "label one"}]}"""
 
 COORDINATOR = """## Your role: coordinator

@@ -32,12 +32,14 @@ Beside them:
 | `replies/<call>.json` | each agent's whole reply |
 | `out/<run>/` | each job's `result.json`, `progress.jsonl`, log |
 | `work/<run>/` | each job's working copy |
+| `sources/` | the model, training and adapter text saved before job submission, one file per distinct content hash |
 | `checkpoints/` | each design's checkpoint folder |
 | `requests/`, `requests/done/` | steering requests waiting for the controller, and those it has dealt with |
 | `controller.json` | what the controller keeps between turns |
 | `skills/` (in the search folder) | the search's own copy of each skill it uses |
 
-Working copies and checkpoints are not cleaned up; remove `work/` when a run has ended if space is short.
+You can remove `work/` when a run has ended if space is short. Keep `sources/` with the run records
+so that [study exports](study.md#file-contents) can recover each job's code after a project edit.
 
 ## History of a run
 

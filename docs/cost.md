@@ -11,13 +11,19 @@ release the reserved call.
 | training runs | `budget.evaluations` | the search ends |
 | agent calls | `budget.model_calls` | the controller pauses new calls until you raise the cap |
 | agent cost | `budget.model_dollars` | no further agent call is started; the search pauses, and continues when you raise the cap |
+| elapsed time | `budget.wall_clock_hours` | the controller stops starting work and lets jobs in progress finish |
 
 The dollar cap is checked before each agent call and the cost is added after it returns. A call already under
 way when the cap is reached still completes, so the total can end slightly above the cap, by at most the cost of
 the calls then in progress.
 
 GPU time is not counted in dollars. Bound it with the number of evaluations and, if you like, with
-`budget.wall_clock_hours`.
+`budget.wall_clock_hours`. That clock starts when the search first begins and includes time spent paused.
+Resuming the same run keeps its original start time. For example, raising the limit from two hours to
+three hours after a two-hour pause leaves at most one hour to start new work.
+
+Use `evoloop run DIR --name N --max-seconds S` to interrupt a single controller invocation.
+Each launch gets its own interval, subject to the search's remaining budget.
 
 ## Agent cost estimate
 

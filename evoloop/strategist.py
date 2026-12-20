@@ -31,7 +31,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import form, schedule, strategies
+from . import audit, form, schedule, strategies
 from .agents import AgentError, Agents, AgentsUnavailable, call_totals
 from .store import SCORED, Store, View, order
 
@@ -134,7 +134,6 @@ def reserve_reached(agents: Agents, settings: Dict[str, Any]) -> bool:
 
 
 def facts(store: Store, agents: Agents, view: View, settings: Dict[str, Any], why: str) -> Dict[str, Any]:
-    from . import audit
     phase = schedule.phase_at(settings, schedule.fraction_used(view, settings))
     recent = designs(view)[-20:]
     families = [(view.models.get(r.get("model")) or {}).get("family") for r in recent]
@@ -195,7 +194,7 @@ def meet(store: Store, agents: Agents, view: View, settings: Dict[str, Any], why
         context["leading_changes"] = [{"candidate": c["id"], "score": view.display(c["value"]),
                                         "change": view.run_of(c["id"])["history"].get("change_summary")}
                                        for c in view.scored()[:6]]
-        context["lessons"] = store.read("knowledge")[-8:]
+        context["lessons"] = audit.lessons(store, view)[-8:]
         reply = agents.call("strategist", context, about=why)
     except AgentsUnavailable:
         raise  # No call was charged. Let the controller keep this meeting due.

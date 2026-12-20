@@ -33,7 +33,7 @@ class SearchFeedback(Scratch):
         with patch.object(c.agents, "call", return_value=reply):
             audit.analyse(c.store, c.agents, c.designer, v, c.settings, 0)
         lessons = c.store.read("knowledge")
-        self.assertEqual([l["statement"] for l in lessons if l["status"] == "supported"], ["3"])
+        self.assertTrue(all(l["status"] == "tentative" for l in lessons))
         self.assertTrue(all(l["evidence"] and "R42" not in l["evidence"] for l in lessons))
         self.assertEqual(len(lessons), 6)
 

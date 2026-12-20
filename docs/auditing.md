@@ -16,6 +16,26 @@ There are three levels of checking. The first two cost nothing.
 saw, its reasoning in a few sentences, its cost and how long it took. The full reply, including the code
 of proposals that were not chosen, is in `replies/`.
 
+## Evidence for lessons
+
+The analyst can select an observation as `supported` when the same local edit changed the objective
+in the same direction in at least two lineages. The loop compares each child with its direct parent
+using their saved designs and individual scores. It matches an exact replacement of one block or a
+change to one setting from the same old value to the same new value. All comparable pairs must
+exceed the noise floor. A contrary result or a tie prevents support, even in an earlier batch.
+
+The comparisons use distinct designs evaluated in full here in the current period. The seed, budget,
+data fraction, evaluation variables, frozen code, adapter and command must be recorded and match.
+Runs with inherited checkpoints, baselines, imports, repeat fits and crossovers cannot count as replications. The analyst
+sees the paired scores and signed gains, where positive means better even for a metric being minimized.
+For support it must copy the measured observation and cite every run in the comparisons.
+Explanations and broader claims stay `tentative`. Replication within a search cannot establish
+causation or predict how the change will perform on new data.
+
+`knowledge.jsonl` keeps the original judgement and the paired evidence. Agents, reports and study
+exports recheck support as new results arrive. Older lessons without paired evidence count as
+tentative, and only supported observations appear as study findings.
+
 ## Scorecard
 
 Every report includes figures worked out from those records:

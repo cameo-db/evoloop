@@ -8,7 +8,7 @@ called and what it is sent. Roles never call each other.
 | Role | Required | Called | Sent | Returns |
 |---|---|---|---|---|
 | writer | required | for each design that is not made in code | your `task.md`, the parents' code, the top of the leaderboard, the last 10 results, every family tried, the designs in training, the analyst's lessons, your notes | one or more proposals: new code for the marked blocks, a hypothesis, a forecast of the gain |
-| analyst | optional, on by default | every 8 finished designs | results since its last call, the leaderboard, the family labels in use, earlier lessons | lessons, each citing runs. A lesson counts as supported only if its evidence spans two lineages. It may also merge family labels that name one kind of design |
+| analyst | optional, on by default | every 8 finished designs | new results, the leaderboard, [replicated changes](auditing.md#evidence-for-lessons), family labels and earlier lessons | observations supported by measured comparisons, tentative ideas, and suggestions to merge equivalent family labels |
 | strategist | optional, on in most run types | every 15 scored designs, and on a plateau | figures worked out by code: gains by kind of move, diversity, budget left, its own earlier decisions | up to two decisions from a fixed list. Code checks each against your bounds before applying it |
 | coordinator | optional, off by default | every slot | the kinds of move possible now, with the parents code would use for each | one of those options |
 | assessor | optional, on by default | at points you choose | each role's calls, with what happened afterwards | a written review of each role, for you |

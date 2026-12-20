@@ -19,7 +19,7 @@ import random
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import approaches, jobs, space, tpe
+from . import approaches, audit, jobs, space, tpe
 from .agents import AgentError, Agents, forecast_score
 from .schedule import phase_at, fraction_used
 from .store import ENDED, Store, View, cached_score, finite_number, order, read_json, write_json
@@ -390,7 +390,7 @@ class Designer:
             context["gene"] = request["gene"]
         if level != "minimal":
             context["lessons"] = [{"id": l["id"], "statement": l["statement"], "status": l["status"]}
-                                  for l in self.store.read("knowledge")][-20:]
+                                  for l in audit.lessons(self.store, view)][-20:]
         return context
 
     # --- propose ---------------------------------------------------------------------------------

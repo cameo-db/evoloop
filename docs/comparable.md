@@ -11,8 +11,9 @@ counts as no difference. You can set a small value or estimate it from a few run
 
 From then on a difference smaller than 0.005 counts as no difference. A design at 0.912 does not
 raise the bar of a lineage whose best is 0.910. Two designs within 0.005 of each other are tied when a parent is chosen. A lineage
-that goes six local moves without gaining more than 0.005 is retired. A lesson the analyst writes
-counts as supported only if the same change gained in two different lineages.
+that goes six local moves without gaining more than 0.005 is retired. A [supported lesson](auditing.md#evidence-for-lessons)
+requires the same edit to move the objective in the same direction by more than the noise floor in
+at least two different lineages. Repeated losses qualify too.
 
 The floor is there so that one lucky score does not become a bar its lineage can never beat. It does
 not decide whether a gain is real: a lineage that keeps improving has improved, and small gains count
