@@ -18,10 +18,11 @@ import os
 import re
 import threading
 import time
+from collections import Counter
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional
+from typing import Any, BinaryIO, Dict, Iterable, Optional, Tuple
 
-from . import call_slots, form
+from . import call_slots, form, skill, space
 from .model.base import BackendUnavailable, BudgetExceeded, ModelClient, ModelError, QuotaExhausted, make_backend, validate
 from .store import Store, write_json
 
@@ -237,36 +238,33 @@ class _BackendConfig:
                                prices=a.get("prices") or {}, stub_module=a.get("stub_module"),
                                backend=a["backend"], fallbacks=a.get("fallbacks") or "off")
 
-    def picked(self, role: str, what: str) -> Any:
-        """What was drawn for this call from `agents.writer_mix`, if anything (each call runs in its own thread)."""
-        return getattr(self.holder.get("local"), what, None) if role == "writer" else None
+    def _choice(self, role: str) -> Tuple[Any, Any]:
+        draw = getattr(self.holder.get("local"), "draw", None) if role == "writer" else None
+        return form.role_choice(self.holder["settings"]["agents"], role, draw)
 
     def model_for(self, role: str) -> Any:
-        a = self.holder["settings"]["agents"]
-        return self.picked(role, "model") or (a.get("models") or {}).get(role) or a.get("default_model")
+        return self._choice(role)[0]
 
     def effort_for(self, role: str) -> Any:
-        """The effort set for a role, else the one set for every role; None leaves it to the model."""
-        a = self.holder["settings"]["agents"]
-        return self.picked(role, "effort") or (a.get("efforts") or {}).get(role) or a.get("effort")
+        return self._choice(role)[1]
 
 
 class Agents:
     def __init__(self, settings: Dict[str, Any], folder: str, store: Store, backend: Any = None, tag: str = ""):
         self.holder = {"settings": settings, "local": threading.local()}
-        self.mixed: Dict[str, int] = {}      # writer calls so far by model, when several models write
+        self.mixed: Counter[str] = Counter()
         self.folder, self.store = folder, store
         self.lock = threading.RLock()
-        self.count = self._recorded = self._serial = 0
+        self.count = self._recorded = self._serial = self.unpriced = 0
+        self.dollars = 0.0
         self._log_size = -1
         self._sync_calls()
-        self.tag = tag   # set for calls made outside the controller (the `steer` command), so ids cannot collide
+        self.tag = tag
         a = settings["agents"]
         if backend is None:
             if a["backend"] not in form.CHOICES["agents.backend"]:
                 raise form.BriefError("Choose agents.backend and confirm the brief before starting a search.")
             backend = make_backend(_BackendConfig(self.holder, folder))
-        # No retry loop on refused calls: a refusal for the account's limit pauses every call until it resets.
         self.client = ModelClient(backend, max_concurrent=int(a["max_concurrent_calls"]), max_calls=None,
                                   calls_used=self.count, max_retries=int(a["max_retries"]))
 
@@ -276,25 +274,27 @@ class Agents:
         except FileNotFoundError:
             return 0
 
+    def _charge(self, call: Dict[str, Any]) -> None:
+        """Apply one completed ledger entry, whether local, recovered or from another process."""
+        self._recorded += 1
+        cost = call.get("cost_usd")
+        self.dollars += float(cost or 0)
+        if cost is None and self.holder["settings"]["agents"]["backend"] != "stub":
+            self.unpriced += 1
+
     def _sync_calls(self) -> None:
-        """Include completed calls from steering commands and earlier controllers."""
         size = self._size()
         if size == self._log_size:
             return
-        used = self.store.read("calls")
-        for done in used[self._recorded:]:
-            if done.get("drawn_model"):
-                key = done["drawn_model"]
-                self.mixed[key] = self.mixed.get(key, 0) + 1
-            match = re.match(r"^A(\d+)(?:_|$)", str(done.get("id", "")))
+        for call in self.store.read("calls")[self._recorded:]:
+            self._charge(call)
+            self.count += 1  # existing reservations are already counted
+            if call.get("drawn_model"):
+                self.mixed[call["drawn_model"]] += 1
+            match = re.match(r"^A(\d+)(?:_|$)", str(call.get("id", "")))
             if match:
                 self._serial = max(self._serial, int(match.group(1)))
-        self._serial = max(self._serial, len(used))
-        self.count += len(used) - self._recorded  # keep this instance's pending calls
-        self._recorded, self._log_size = len(used), size
-        self.dollars = sum(float(c.get("cost_usd") or 0.0) for c in used)
-        paid = self.holder["settings"]["agents"]["backend"] != "stub"
-        self.unpriced = sum(c.get("cost_usd") is None for c in used) if paid else 0
+        self._log_size = size
 
     def update(self, settings: Dict[str, Any]) -> None:
         with self.lock:
@@ -320,66 +320,54 @@ class Agents:
         return None
 
     def draw_writer(self) -> Optional[Dict[str, Any]]:
-        """The model for one writer call when several write (`agents.writer_mix`): by counting, so the realised
-        shares follow the shares set, whatever the order the calls come in."""
-        mix = [m for m in self.holder["settings"]["agents"].get("writer_mix") or [] if isinstance(m, dict) and m.get("model")]
+        """Pick the model furthest below its share after counting the next call."""
+        mix = form.writer_shares(self.holder["settings"]["agents"])
         if not mix:
             return None
-        whole = sum(float(m.get("share") or 0) for m in mix) or 1.0
         with self.lock:
-            done = sum(self.mixed.get(m["model"], 0) for m in mix)
-            chosen = max(mix, key=lambda m: float(m.get("share") or 0) / whole * (done + 1) - self.mixed.get(m["model"], 0))
-            self.mixed[chosen["model"]] = self.mixed.get(chosen["model"], 0) + 1
-        return chosen
+            total = 1 + sum(self.mixed[m["model"]] for m, _ in mix)
+            chosen, _ = max(mix, key=lambda pair: pair[1] * total - self.mixed[pair[0]["model"]])
+            self.mixed[chosen["model"]] += 1
+            return chosen
 
-    def call(self, role: str, context: Dict[str, Any], about: Any = None) -> Dict[str, Any]:
-        local = self.holder["local"]
-        try:
-            return self._call(role, context, about)
-        finally:
-            if getattr(local, "slot", None) is not None:
-                # A refusal or unexpected exception left no completed record.
-                with self.lock, call_slots.locked(self.store.dir):
-                    self.count -= 1
-                    if getattr(local, "model", None):
-                        self.mixed[local.model] -= 1
-                    call_slots.release(local.slot)
-                    local.slot = None
-            local.model = local.effort = None
-
-    def _call(self, role: str, context: Dict[str, Any], about: Any) -> Dict[str, Any]:
-        why = self.available()
-        if why:
-            raise AgentsUnavailable(why)
+    def _prepare(self, role: str, context: Dict[str, Any], about: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """Build the prompt context and its audit record outside the reservation lock."""
         settings = self.holder["settings"]
-        if settings["agents"]["backend"] in form.CLI_BACKENDS and role not in ("writer", "analyst", "strategist"):
-            raise AgentsUnavailable("%s does not support the %s role" % (settings["agents"]["backend"], role))
-        notes = [n for n in settings.get("notes") or [] if not n.get("roles") or role in n["roles"]]
-        if notes and role != "translator":
-            # What the person wrote and what the strategist wrote are shown apart: one is an instruction, the other advice.
-            mine = [{"id": n["id"], "text": n["text"]} for n in notes if n.get("by") != "strategist"]
-            theirs = [{"id": n["id"], "text": n["text"]} for n in notes if n.get("by") == "strategist"]
-            context = dict(context)
-            if mine:
-                context["notes_from_the_person"] = mine
-            if theirs:
-                context["direction_from_the_strategist"] = theirs
-        from . import skill as skills
-        told = skills.guidance(settings.get("_skill"), role, context.get("budget_used")) if role not in ("translator", "assessor") else None
-        if told:     # what kind of optimization this is, and what that asks of this role
-            context = dict(context, skill=told)
+        shown_notes = []
+        additions: Dict[str, Any] = {}
+        if role != "translator":
+            person, advice = [], []
+            for note in settings.get("notes") or []:
+                if note.get("roles") and role not in note["roles"]:
+                    continue
+                group = advice if note.get("by") == "strategist" else person
+                group.append({"id": note["id"], "text": note["text"]})
+                shown_notes.append(note["id"])
+            if person:
+                additions["notes_from_the_person"] = person
+            if advice:
+                additions["direction_from_the_strategist"] = advice
+        if role not in ("translator", "assessor"):
+            guidance = skill.guidance(settings.get("_skill"), role, context.get("budget_used"))
+            if guidance:
+                additions["skill"] = guidance
         if role in ("analyst", "strategist") and "task" not in context:
-            # Advice must respect the same grammar and input restrictions as the writer.
             try:
-                with open(os.path.join(self.folder, "task.md"), encoding="utf-8") as task_file:
-                    context = dict(context, task=task_file.read().strip())
+                additions["task"] = space.read(os.path.join(self.folder, "task.md")).strip()
             except FileNotFoundError:
                 pass
-        system = CORE + "\n\n" + ROLES[role]
-        user = json.dumps(context, indent=1, default=str)
-        shown = {key: len(json.dumps(value, default=str)) for key, value in context.items()}
-        # Context preparation may overlap. Reserve the budget, mix draw and ID together,
-        # then release the lock before doing any network or subprocess work.
+        context = dict(context, **additions)
+        record = {"role": role, "about": about, "notes_shown": shown_notes,
+                  "shown": {key: len(json.dumps(value, default=str)) for key, value in context.items()},
+                  "lessons_shown": [item["id"] for key in ("lessons", "lessons_so_far")
+                                    for item in context.get(key) or [] if isinstance(item, dict) and "id" in item]}
+        if role == "analyst":
+            from .audit import analyst_runs_shown
+            record["runs_shown"] = analyst_runs_shown(context)
+        return context, record
+
+    def _reserve(self, record: Dict[str, Any]) -> BinaryIO:
+        """Claim one call and a unique reply ID before releasing the shared lock."""
         with self.lock, call_slots.locked(self.store.dir) as folder:
             self._sync_calls()
             why = self.available()
@@ -389,64 +377,80 @@ class Agents:
             cap = self.holder["settings"]["budget"].get("model_calls")
             if cap is not None and self._recorded + len(held) >= int(cap):
                 raise AgentsUnavailable("the remaining agent calls are reserved by another process")
-            self._serial = max([self._serial] + held) + 1
-            local = self.holder["local"]
-            local.slot = call_slots.reserve(folder, self._serial)
+            self._serial = max(self._serial, self._recorded, *held) + 1
+            record["id"] = "A%d" % self._serial + ("_" + self.tag if self.tag else "")
+            slot = call_slots.reserve(folder, self._serial)
+            try:
+                draw = self.draw_writer() if record["role"] == "writer" else None
+                self.holder["local"].draw = draw
+                if draw:
+                    record["drawn_model"] = draw["model"]
+            except Exception:
+                call_slots.release(slot)
+                raise
             self.count += 1
-            drawn = self.draw_writer() if role == "writer" else None
-            local.model, local.effort = (drawn or {}).get("model"), (drawn or {}).get("effort")
-            call_id = "A%d" % self._serial + ("_" + self.tag if self.tag else "")
-            record: Dict[str, Any] = {"id": call_id,
-                                      "role": role, "about": about, "shown": shown,
-                                      "lessons_shown": [item["id"] for key in ("lessons", "lessons_so_far")
-                                                        for item in context.get(key) or []
-                                                        if isinstance(item, dict) and "id" in item],
-                                      "notes_shown": [n["id"] for n in notes] if role != "translator" else []}
-            if role == "analyst":
-                from .audit import analyst_runs_shown
-                record["runs_shown"] = analyst_runs_shown(context)
-            if drawn:
-                record["drawn_model"] = drawn["model"]
-        started = time.time()
+            return slot
+
+    def _settle(self, slot: BinaryIO, record: Dict[str, Any], usage: Dict[str, Any]) -> None:
+        """Replace the reservation with a ledger entry, or return it on refusal."""
+        self.holder["local"].draw = None
+        with self.lock, call_slots.locked(self.store.dir):
+            try:
+                if "output" not in record and "error" not in record:
+                    self.count -= 1
+                    if record.get("drawn_model"):
+                        self.mixed[record["drawn_model"]] -= 1
+                    return
+                self._sync_calls()
+                record.update(cost_usd=usage.get("cost_usd"), model=usage.get("model"),
+                              tokens={"in": usage.get("input_tokens"), "out": usage.get("output_tokens")})
+                self.store.append("calls", record)
+                self._charge(record)
+                self._log_size = self._size()
+            finally:
+                call_slots.release(slot)
+
+    def call(self, role: str, context: Dict[str, Any], about: Any = None) -> Dict[str, Any]:
+        why = self.available()
+        if why:
+            raise AgentsUnavailable(why)
+        backend = self.holder["settings"]["agents"]["backend"]
+        if backend in form.CLI_BACKENDS and role not in ("writer", "analyst", "strategist"):
+            raise AgentsUnavailable("%s does not support the %s role" % (backend, role))
+        context, record = self._prepare(role, context, about)
+        system, user = CORE + "\n\n" + ROLES[role], json.dumps(context, indent=1, default=str)
+        slot = self._reserve(record)
         usage: Dict[str, Any] = {}
+        started = time.time()
         try:
             output, usage = self.client.complete_with_usage(role, system, user, SCHEMAS[role], context)
             faults = validate(output, SCHEMAS[role])
             if faults:
                 raise ModelError("the reply does not fit the role's format: %s" % "; ".join(faults[:3]))
+            record.update(output=_summary(role, output), seconds=round(usage.get("seconds") or 0.0, 2))
         except (BackendUnavailable, QuotaExhausted, BudgetExceeded) as exc:
             raise AgentsUnavailable(str(exc)) from exc
         except ModelError as exc:
-            # A reply that was paid for and could not be used is still paid for.
-            usage = getattr(exc, "usage", None) or usage or {}
-            self._record_call(record, usage, error=str(exc)[:500], seconds=round(time.time() - started, 2))
-            raise AgentError("%s call failed: %s" % (role, exc), call_id) from exc
-        kept = {k: v for k, v in output.items() if k not in ("proposals",)}
-        if role == "writer":
-            kept["proposals"] = [{k: v for k, v in p.items() if k != "blocks"} for p in output.get("proposals") or []
-                                 if isinstance(p, dict)]
-        self._record_call(record, usage, output=kept, seconds=round(usage.get("seconds") or 0.0, 2))
-        # The whole reply, the code of every proposal included, chosen or not.
-        os.makedirs(os.path.join(self.store.dir, "replies"), exist_ok=True)
-        write_json(os.path.join(self.store.dir, "replies", record["id"] + ".json"), output)
+            usage = getattr(exc, "usage", None) or usage
+            record.update(error=str(exc)[:500], seconds=round(time.time() - started, 2))
+            raise AgentError("%s call failed: %s" % (role, exc), record["id"]) from exc
+        finally:
+            self._settle(slot, record, usage)
+
+        replies = os.path.join(self.store.dir, "replies")
+        os.makedirs(replies, exist_ok=True)
+        write_json(os.path.join(replies, record["id"] + ".json"), output)
         output["_call"] = record["id"]
         return output
 
-    def _record_call(self, record: Dict[str, Any], usage: Dict[str, Any], **result: Any) -> None:
-        # A reservation becomes a recorded call in one transaction for other callers.
-        with self.lock, call_slots.locked(self.store.dir):
-            self._sync_calls()
-            cost = usage.get("cost_usd")
-            self.store.append("calls", dict(record, **result, cost_usd=cost, model=usage.get("model"),
-                                            tokens={"in": usage.get("input_tokens"), "out": usage.get("output_tokens")}))
-            self._recorded += 1
-            self._log_size = self._size()
-            if cost is None and self.holder["settings"]["agents"]["backend"] != "stub":
-                self.unpriced += 1
-            self.dollars += float(cost or 0.0)
-            local = self.holder["local"]
-            call_slots.release(local.slot)
-            local.slot = None
+
+def _summary(role: str, output: Dict[str, Any]) -> Dict[str, Any]:
+    """Keep the full code in replies only."""
+    kept = {k: v for k, v in output.items() if k != "proposals"}
+    if role == "writer":
+        kept["proposals"] = [{k: v for k, v in p.items() if k != "blocks"}
+                             for p in output.get("proposals") or [] if isinstance(p, dict)]
+    return kept
 
 
 def forecast_score(gain: float, probability_better: float) -> float:
@@ -456,11 +460,24 @@ def forecast_score(gain: float, probability_better: float) -> float:
 
 def spend(store: Store) -> Dict[str, Dict[str, float]]:
     """Agent cost by role: calls, dollars, seconds, failures."""
+    return call_totals(store.read("calls"))
+
+
+def call_totals(calls: Iterable[Dict[str, Any]], *, tokens: bool = False) -> Dict[str, Dict[str, float]]:
+    """Aggregate a single snapshot of the call log for reporting or token estimates."""
     out: Dict[str, Dict[str, float]] = {}
-    for call in store.read("calls"):
-        row = out.setdefault(call.get("role") or "?", {"calls": 0, "dollars": 0.0, "seconds": 0.0, "failed": 0})
+    fields = {"in": 0, "out": 0, "sized": 0} if tokens else {"seconds": 0.0, "failed": 0}
+    for call in calls:
+        row = out.setdefault(call.get("role") or "?", dict(calls=0, dollars=0.0, **fields))
         row["calls"] += 1
         row["dollars"] += float(call.get("cost_usd") or 0.0)
-        row["seconds"] += float(call.get("seconds") or 0.0)
-        row["failed"] += 1 if call.get("error") else 0
+        if tokens:
+            counts = call.get("tokens") or {}
+            if all(isinstance(counts.get(k), (int, float)) for k in ("in", "out")):
+                row["in"] += counts["in"]
+                row["out"] += counts["out"]
+                row["sized"] += 1
+        else:
+            row["seconds"] += float(call.get("seconds") or 0.0)
+            row["failed"] += bool(call.get("error"))
     return out

@@ -75,18 +75,13 @@ class Controller:
         self.stop_now = False
         self.started = time.time()
         self.state = read_json(os.path.join(self.run_dir, "controller.json"), {}) or {}
-        self.state.setdefault("analysed", 0)
-        self.state.setdefault("reviewed", [])
-        self.state.setdefault("rechecked", 0)
-        self.state.setdefault("noise_queued", 0)       # further fits of the baseline queued to measure the noise
-        self.state.setdefault("noise_measured", False)
-        self.state.setdefault("final_queued", False)   # the re-fits of the best designs at the end
-        self.state.setdefault("period", 0)
-        self.state.setdefault("seats", [])      # jobs waiting in the queue whose design was withdrawn: the next design takes them
+        for key in ("analysed", "rechecked", "noise_queued", "period", "met_at", "governed_at"):
+            self.state.setdefault(key, 0)
+        for key in ("reviewed", "seats", "forced"):
+            self.state.setdefault(key, [])
         self.state.setdefault("screen", {})
-        self.state.setdefault("forced", [])
-        self.state.setdefault("met_at", 0)
-        self.state.setdefault("governed_at", 0)
+        self.state.setdefault("noise_measured", False)
+        self.state.setdefault("final_queued", False)
 
     # --- starting --------------------------------------------------------------------------------
     def begin(self) -> None:
@@ -106,8 +101,7 @@ class Controller:
             raise form.BriefError("the skill file of %s changed after the brief was confirmed. Read `evoloop plan`, then "
                                   "confirm again (`evoloop brief --confirm NAME`)" % ", ".join(moved))
         self.info = {"name": self.name, "started": time.strftime("%Y-%m-%d %H:%M"), "brief": self.brief,
-                     "frozen": space.frozen_hash(os.path.join(self.folder, "base"), os.path.join(self.folder, "adapter")),
-                     "status": "running"}
+                     "frozen": self.frozen_now(), "status": "running"}
         write_json(os.path.join(self.run_dir, "run.json"), self.info)
         by = (self.brief.get("status") or {}).get("confirmed_by")
         self.ledger({"kind": "init", "by": by, "run_type": self.settings["run"]["type"],
@@ -157,6 +151,9 @@ class Controller:
         self.refresh()
 
     # --- the stores ------------------------------------------------------------------------------
+    def _save_state(self) -> None:
+        write_json(os.path.join(self.run_dir, "controller.json"), self.state)
+
     def view(self) -> View:
         return View.load(self.store, self.settings)
 
@@ -169,9 +166,7 @@ class Controller:
         self.store.append("runs", dict(fields, id=run_id))
 
     def queue(self, run: Dict[str, Any]) -> None:
-        """A run the loop makes itself (the baseline, a re-check, a reference for a new period): recorded at
-        once under the next free id, so that no design written meanwhile can take the same id, then started
-        when a slot is free."""
+        """Reserve the run's ID immediately. Submit it once a slot is free."""
         run["id"] = "R%d" % (len(self.store.merged("runs")) + 1)
         self.store.append("runs", run)
         self.pending.append(run)
@@ -636,9 +631,12 @@ class Controller:
             return 1  # First obtain enough distinct designs to fit again.
         return min(slots, max(replacing, slots - reserved))
 
+    def _unreserved(self, view: View) -> int:
+        """Evaluations still available to new designs, including advice about future slots."""
+        return max(0, self.funded_slots(view) - len(view.in_flight()) - len(self.designing))
+
     def unscored_streak(self, view: View) -> int:
-        """How many of the most recent designs in a row ended without a score because they broke. A design
-        rejected for a limit did not break: it neither adds to the streak nor ends it."""
+        """Count consecutive broken designs, ignoring rejections for a limit."""
         streak = 0
         for run in sorted(view.ended(), key=lambda r: r.get("ended", 0), reverse=True):
             if run.get("purpose", "search") not in ("search", "trial") or run["performance"].get("rejected"):
@@ -699,7 +697,19 @@ class Controller:
                              "by": who, "reason": why, "status": "applied"})
         self.state["forced"].insert(0, {"mode": mode, "kind": kind, "left": count, "decision": entry["id"], "by_person": True,
                                         "instruction": request.get("instruction")})
-        write_json(os.path.join(self.run_dir, "controller.json"), self.state)
+        self._save_state()
+
+    def _import_candidate(self, label: str, proposal: Dict[str, Any], origin: Dict[str, Any]):
+        """Both import formats go through the same proposal checks and provenance record."""
+        table = self.designer.table
+        ask = {"mode": "new", "move": "imported", "parents": [], "purpose": "import", "why": "imported: " + label,
+               "allowed": {name: block["kind"] for name, block in table.items()}, "source": space.full(table, {}),
+               "proposals": [proposal]}
+        run, fault = self.designer.commit(ask, self.view(), self.settings)
+        if run is not None:
+            run["history"].update(mode=None, imported_from=origin)
+            self.queue(run)
+        return run, fault
 
     def import_designs(self, request: Dict[str, Any], who: Any, why: Any) -> None:
         """Designs from an earlier run, fitted here as designs of this run. Their old scores are not carried over
@@ -722,25 +732,18 @@ class Controller:
             if not isinstance(blocks, dict):
                 refused.append("%s: not a design of that run" % cand)
                 continue
-            view = self.view()
             score = old.display(old.cands[cand]["value"])
             origin = "%s/%s" % (os.path.basename(source), cand)
             previous = (study.score_there(score, metric, data) if score is not None
                         else "The selected source design has no full score in its latest period.")
-            ask = {"mode": "new", "move": "imported", "parents": [], "purpose": "import", "why": "imported: %s" % origin,
-                   "allowed": {n: b["kind"] for n, b in self.designer.table.items()},
-                   "source": space.full(self.designer.table, {}),
-                   "proposals": [{"name": origin, "family": old.cands[cand]["family"], "hypothesis": "Test this earlier design here.",
-                                  "change_summary": "Imported from %s. %s" % (origin, previous),
-                                  "blocks": blocks}]}
-            run, fault = self.designer.commit(ask, view, self.settings)
+            proposal = {"name": origin, "family": old.cands[cand]["family"], "hypothesis": "Test this earlier design here.",
+                        "change_summary": "Imported from %s. %s" % (origin, previous), "blocks": blocks}
+            where = {"run": source, "candidate": cand, "score_there": score, "metric_there": metric, "data_there": data}
+            run, fault = self._import_candidate(origin, proposal, where)
             if run is None:
                 refused.append("%s: %s" % (cand, fault))
-                continue
-            run["history"].update(mode=None, imported_from={"run": source, "candidate": cand, "score_there": score,
-                                                              "metric_there": metric, "data_there": data})
-            self.queue(run)
-            done.append("%s as %s" % (cand, run["candidate"]))
+            else:
+                done.append("%s as %s" % (cand, run["candidate"]))
         self.ledger({"kind": "import", "source": source, "imported": done, "refused": refused, "by": who, "reason": why,
                      "status": "applied" if done else "refused", "why": None if done else "; ".join(refused) or "nothing to import"})
 
@@ -761,21 +764,17 @@ class Controller:
             blocks = {} if request.get("as_ideas") else study.blocks_in([model["code"], model["script"]], self.designer.table)
             where = {"study": label, "file": source, "model": model["model"], "score_there": model["score"],
                      "metric_there": origin["metric"], "data_there": origin["data"]}
-            run, fault = None, None
+            fault = None
             if blocks:
-                ask = {"mode": "new", "move": "imported", "parents": [], "purpose": "import", "why": "imported: %s of %s" % (model["model"], label),
-                       "allowed": {n: b["kind"] for n, b in self.designer.table.items()},
-                       "source": space.full(self.designer.table, {}),
-                       "proposals": [{"name": "%s of %s" % (model["name"], label), "family": model["family"] or "imported",
-                                      "hypothesis": "It did well in the study %s." % label,
-                                      "change_summary": "imported from the study %s. %s" % (label, study.score_there(model["score"], origin["metric"], origin["data"])),
-                                      "blocks": space.full(self.designer.table, blocks)}]}
-                run, fault = self.designer.commit(ask, self.view(), self.settings)
-            if run is not None:
-                run["history"].update(mode=None, imported_from=where)
-                self.queue(run)
-                done.append("%s as %s" % (model["model"], run["candidate"]))
-                continue
+                previous = study.score_there(model["score"], origin["metric"], origin["data"])
+                proposal = {"name": "%s of %s" % (model["name"], label), "family": model["family"] or "imported",
+                            "hypothesis": "It did well in the study %s." % label,
+                            "change_summary": "imported from the study %s. %s" % (label, previous),
+                            "blocks": space.full(self.designer.table, blocks)}
+                run, fault = self._import_candidate("%s of %s" % (model["model"], label), proposal, where)
+                if run is not None:
+                    done.append("%s as %s" % (model["model"], run["candidate"]))
+                    continue
             held = self.store.read("ideas")
             if any(i["study"] == label and i["model"] == model["model"] for i in held):
                 refused.append("%s: already held as an idea" % model["model"])
@@ -808,103 +807,105 @@ class Controller:
         free = self.capacity() - len(started) - len(self.designing)
         if self.draining or self.blocked or self.unmeasured or self.passed(view) or self.stop_now:
             return
-        # Pending includes imports, refits and jobs saved by an interrupted controller.
-        # They reserve slots before any new proposals and obey the same dispatch cap.
-        submitted = []
-        if self.pending:
-            # Keep a replacement's paid slot with that retry. Final fits also
-            # take priority over ordinary saved designs after a budget cut.
-            replacing = view.replacing_runs(self.settings)
-            self.pending.sort(key=lambda r: (r["id"] not in replacing, r.get("purpose") != "final"))
-        while self.pending and free > 0 and not self.blocked and len(started) + len(submitted) < funded:
-            run = self.pending.pop(0)
-            self.submit(run)
-            free -= 1
-            submitted.append(run)
+        # Imports, refits and jobs saved on interruption take priority over new designs.
+        submitted = self._submit_pending(view, min(free, funded - len(started)))
+        free -= len(submitted)
         if free <= 0 or self.pending or self.blocked:
             return
-        committed = len(in_flight) + len(self.designing)
-        # Keep the forecast window that justified an active meeting available for
-        # its direction. A finished future still needs strategy_turn to apply it
-        # before a writer can see the note, even with a single worker.
-        if self.settings["strategist"]["mode"] == "act" \
-                and any(kind == "strategist" for kind, _, _ in self.side):
-            # A sole worker would pick up a queued writer as soon as the
-            # meeting returns, before the controller can apply its direction.
-            if int(self.settings["agents"]["max_concurrent_calls"]) == 1:
-                return
-            funded -= int(self.settings["strategist"]["horizon"])
-        # On a busy cluster nothing more is written while `compute.max_waiting` jobs await their first start.
-        # Only queued jobs for the usual GPU type count, including submissions
-        # made earlier in this turn that the input view has not seen yet.
+        slots = min(free, self._writer_slots(funded - len(in_flight) - len(self.designing)))
+        if slots <= 0 or self.refused >= STALL or self.unscored_streak(view) >= STALL:
+            return
+        if any(r.get("purpose") == "reference" for r in in_flight) and not view.scored():
+            return
+        compute = self.settings["compute"]
         waiting = 0
         if self.backend.name == "slurm":
-            usual = jobs.gpu_type_for({}, self.settings["compute"])
-            waiting = sum(1 for r in started if r["performance"].get("status") == "queued"
-                          and jobs.gpu_type_for(r, self.settings["compute"]) == usual)
-            waiting += sum(1 for r in submitted if jobs.gpu_type_for(r, self.settings["compute"]) == usual)
-        new_period = any(r.get("purpose") == "reference" for r in in_flight) and not view.scored()
+            # The input view does not include submissions made this turn.
+            usual = jobs.gpu_type_for({}, compute)
+            queued = [r for r in started if r["performance"].get("status") == "queued"]
+            waiting = sum(jobs.gpu_type_for(r, compute) == usual for r in queued + submitted)
+        if waiting >= int(compute["max_waiting"]):
+            return
         strategy = strategies.make(self.settings)
-        while free > 0 and committed < funded and waiting < int(self.settings["compute"]["max_waiting"]) and not new_period \
-                and not self.agents.available() and self.refused < STALL and self.unscored_streak(view) < STALL:
-            planned = [mode for _, mode, _ in self.designing]
-            # What is being written now is not in the results yet: the strategy is told, so that two slots
-            # opened together do not go to the same lineage and parent.
-            settings = dict(self.settings, _designing=[making for _, _, making in self.designing])
-            mode = schedule.next_mode(view, settings, planned)
-            # Slots the strategist ordered come first, when their mode is possible now.
-            forced = self.state["forced"]
-            while forced and not schedule.available(view, settings).get(forced[0]["mode"]):
-                gone = forced.pop(0)   # it cannot be done now: given up, on the record
-                self.store.append("ledger", {"id": gone.get("decision"), "force_given_up":
-                                             "%d slot(s) of mode %s could not be filled" % (gone["left"], gone["mode"])})
-            if forced and forced[0]["mode"] not in ("new", "novel") and not forced[0].get("by_person"):
-                # Ordered slots do not starve exploration: they wait while new designs are below their floor.
-                recent = [r["history"].get("mode") for r in view.search_runs()][-19:] + planned
-                fresh = sum(1 for m in recent if m in ("new", "novel"))
-                if len(recent) >= 9 and fresh / float(len(recent) + 1) < float(settings["strategist"]["min_new_share"]):
-                    forced = []
-            if forced:
-                mode = forced[0]["mode"]
-                settings = dict(settings, _forced=True)   # an ordered slot is not turned into a trial run
-            if mode in ("new", "novel") and any(m in ("new", "novel") for m in planned) and self.one_new_at_a_time(view):
-                break      # the one being written is recorded first, so that this one is shown it and differs from it
-            options = None
-            if settings["harness"]["coordinator"] == "agent" and not forced \
-                    and not strategist.reserve_reached(self.agents, settings):
-                can = schedule.available(view, settings)
-                want = schedule.shares(view, settings)
-                modes = [m for m in form.MODES if can[m] and want[m] > 0] or [mode]
-                options = [strategy.choose(view, m, settings, self.rng) for m in modes]
-                for option, m in zip(options, modes):
-                    option["share_owed"] = round(want.get(m, 0.0), 3)
-                request = options[modes.index(mode)] if mode in modes else options[0]
-            else:
-                request = strategy.choose(view, mode, settings, self.rng)
-            if forced:
-                request["forced_by"], request["force_kind"] = forced[0].get("decision"), forced[0].get("kind")
-                request["instruction"] = forced[0].get("instruction")
-                forced[0]["left"] -= 1
-                if forced[0]["left"] <= 0:
-                    forced.pop(0)
-            future = self.pool.submit(self.write, request, options, view, settings)
-            self.designing.append((future, request["mode"], {k: request.get(k) for k in (
-                "mode", "lineage", "parents", "island", "purpose", "migrant")}))
-            free -= 1
-            committed += 1
+        for _ in range(slots):
+            if self.agents.available() or not self._start_writer(view, strategy):
+                break
+
+    def _submit_pending(self, view: View, slots: int) -> List[Dict[str, Any]]:
+        """A retry keeps its paid slot. Final fits precede ordinary saved designs after a budget cut."""
+        if not self.pending:
+            return []
+        replacing = view.replacing_runs(self.settings)
+        self.pending.sort(key=lambda r: (r["id"] not in replacing, r.get("purpose") != "final"))
+        submitted = []
+        while self.pending and len(submitted) < slots and not self.blocked:
+            run = self.pending.pop(0)
+            self.submit(run)
+            submitted.append(run)
+        return submitted
+
+    def _writer_slots(self, slots: int) -> int:
+        """Protect an active meeting's horizon until the controller applies its decisions."""
+        strategy = self.settings["strategist"]
+        if strategy["mode"] != "act" or not any(kind == "strategist" for kind, _, _ in self.side):
+            return slots
+        if int(self.settings["agents"]["max_concurrent_calls"]) == 1:
+            return 0  # A queued writer would start before the controller can apply the advice.
+        return slots - int(strategy["horizon"])
+
+    def _forced_order(self, view: View, planned: List[str], settings: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        forced = self.state["forced"]
+        while forced and not schedule.available(view, settings).get(forced[0]["mode"]):
+            gone = forced.pop(0)
+            message = "%d slot(s) of mode %s could not be filled" % (gone["left"], gone["mode"])
+            self.store.append("ledger", {"id": gone.get("decision"), "force_given_up": message})
+        if not forced:
+            return None
+        order = forced[0]
+        if order["mode"] not in ("new", "novel") and not order.get("by_person"):
+            # Strategist orders wait while exploration is below its floor.
+            recent = [r["history"].get("mode") for r in view.search_runs()][-19:] + planned
+            fresh = sum(m in ("new", "novel") for m in recent)
+            if len(recent) >= 9 and fresh / (len(recent) + 1) < float(settings["strategist"]["min_new_share"]):
+                return None
+        return order
+
+    def _start_writer(self, view: View, strategy: Any) -> bool:
+        """Tell the strategy about outstanding requests so writers can choose different parents."""
+        planned = [mode for _, mode, _ in self.designing]
+        settings = dict(self.settings, _designing=[making for _, _, making in self.designing])
+        order = self._forced_order(view, planned, settings)
+        mode = order["mode"] if order else schedule.next_mode(view, settings, planned)
+        if mode in ("new", "novel") and any(m in ("new", "novel") for m in planned) and self.one_new_at_a_time(view):
+            return False
+        options = None
+        if not order and settings["harness"]["coordinator"] == "agent" and not strategist.reserve_reached(self.agents, settings):
+            can, want = schedule.available(view, settings), schedule.shares(view, settings)
+            modes = [m for m in form.MODES if can[m] and want[m] > 0] or [mode]
+            options = [strategy.choose(view, m, settings, self.rng) for m in modes]
+            for option, m in zip(options, modes):
+                option["share_owed"] = round(want.get(m, 0.0), 3)
+            request = options[modes.index(mode)] if mode in modes else options[0]
+        else:
+            if order:
+                settings["_forced"] = True
+            request = strategy.choose(view, mode, settings, self.rng)
+        if order:
+            request.update(forced_by=order.get("decision"), force_kind=order.get("kind"), instruction=order.get("instruction"))
+            order["left"] -= 1
+            if order["left"] <= 0:
+                self.state["forced"].pop(0)
+        future = self.pool.submit(self.write, request, options, view, settings)
+        making = {k: request.get(k) for k in ("mode", "lineage", "parents", "island", "purpose", "migrant")}
+        self.designing.append((future, request["mode"], making))
+        return True
 
     def one_new_at_a_time(self, view: View) -> bool:
-        """Whether designs from new families are written one after another. Writers at work at the same moment
-        cannot see each other's designs, and tend to arrive at the same one. Writing them in turn costs the
-        time of a writer call per design, which is nothing next to a training run of hours and too much next to
-        an evaluation of seconds: so it holds until the search has seen that a training run takes less than ten
-        writer calls."""
+        """Serialize new families so they see each other until fits take less than ten writer calls."""
         took = sorted(float(r["ended"]) - float(r["running_since"]) for r in view.runs.values()
                       if r["performance"].get("status") in SCORED and r.get("ended") and r.get("running_since"))
         wrote = sorted(self.state.get("write_seconds") or [])
-        if not took or not wrote:
-            return True
-        return took[len(took) // 2] >= 10.0 * wrote[len(wrote) // 2]
+        return not took or not wrote or took[len(took) // 2] >= 10.0 * wrote[len(wrote) // 2]
 
     def write(self, request: Dict[str, Any], options: Any, view: View, settings: Dict[str, Any]) -> Dict[str, Any]:
         """In a worker: the coordinator's choice when there is one, then the design."""
@@ -1007,77 +1008,89 @@ class Controller:
             if not receipt or not receipt.get("success"):
                 self._retry_analysis(pending["since"])
 
+    def _completed_side(self, *, meetings: bool):
+        """Partition each future once. A second done() check could lose a just-completed reply."""
+        ready, pending = [], []
+        for item in self.side:
+            kind, future, _ = item
+            if (kind == "strategist") == meetings and future.done():
+                ready.append(item)
+            else:
+                pending.append(item)
+        self.side = pending
+        return ready
+
+    def _can_advise(self, role: str, *, asked: bool = False) -> bool:
+        if self.draining or self.stop_now or self.agents.available():
+            return False
+        if role != "review" and any(kind == role for kind, _, _ in self.side):
+            return False
+        return asked or not strategist.reserve_reached(self.agents, self.settings)
+
     def housekeeping(self, view: View) -> None:
-        # Test each future once. A second done() check during filtering can
-        # discard a reply that completed between those two observations.
-        pending_side = []
-        for kind, future, since in self.side:
-            if kind == "strategist" or not future.done():
-                pending_side.append((kind, future, since))
-            elif kind == "analyst":
+        for kind, future, since in self._completed_side(meetings=False):
+            if kind == "analyst":
                 self._finish_analysis(future, since)
-        # A finished meeting of the strategist stays until its decisions are taken up, further down.
-        self.side = pending_side
-        scored = [r for r in view.runs.values() if r["performance"].get("status") in SCORED]
-        designs = [r for r in scored if r.get("purpose", "search") in ("search", "trial", "baseline")]
         pending_before = len(self.pending)
-        slots = max(0, self.funded_slots(view) - len(view.in_flight()) - len(self.designing))
-        if self.draining or self.stop_now or self.passed(view):
-            slots = 0
-        # A change of the run's length begins a new period: the leaders are fitted again, or continued.
-        period = int(self.settings["_period"])
-        if period > int(self.state["period"]):
-            old = View.load(self.store, dict(self.settings, _period=int(self.state["period"])))
-            ev = self.settings["evaluation"]
-            how = ev["on_length_change"]
-            can_continue = not ev["schedule_depends_on_length"] and ev["keep_checkpoints"]
-            leaders, seen = [], set()
-            for cand in old.scored():
-                if cand["lineage"] not in seen:
-                    seen.add(cand["lineage"])
-                    leaders.append(cand["id"])
-            leaders = leaders[:min(slots, int(ev["leaders_refit"]))]
-            for cand in leaders:
-                # The reference is fitted with the seed in force now, and continues the candidate's latest checkpoint.
-                latest = [old.runs[r] for r in old.cands[cand]["runs"] if old.full_value(old.runs[r]) is not None][-1]
-                run = self.designer.again(view, cand, "reference", int(ev["seed"]), self.settings, period=period)
-                if how == "continue" or (how == "auto" and can_continue):
-                    run["continue_from"] = self.checkpoint_dir(latest)
-                self.queue(run)
-            self.ledger({"kind": "period", "period": period, "leaders": leaders,
-                         "how": "continued from checkpoints" if (how == "continue" or (how == "auto" and can_continue))
-                         else "fitted again"})
-            self.state["screen"] = {}
-            self.state["period"] = period
-            slots -= len(leaders)
-            write_json(os.path.join(self.run_dir, "controller.json"), self.state)   # so a restart does not queue them twice
+        slots = 0 if self.draining or self.stop_now or self.passed(view) else self._unreserved(view)
+        if int(self.settings["_period"]) > int(self.state["period"]):
+            slots -= self._start_period(view, slots)
+        designs = [r for r in view.runs.values() if r["performance"].get("status") in SCORED
+                   and r.get("purpose", "search") in ("search", "trial", "baseline")]
         self.repeats(view, designs, slots)
-        # Account for newly reserved evaluations before asking for another forecast.
         if len(self.pending) > pending_before:
-            view = self.view()
-        room = slots > 0 and self.funded_slots(view) > len(view.in_flight()) + len(self.designing)
-        self.strategy_turn(view, room)
-        level = self.settings["harness"]["level"]
-        every = int(self.settings["harness"]["analyst_every"] or 0)
-        # A cached parent remains on the leaderboard, but is not a new result for the analyst.
+            view = self.view()  # New references and refits already own their slots.
+            slots = min(slots, self._unreserved(view))
+        self.strategy_turn(view, slots > 0)
+        self._analyse_if_due(view)
+        self._review_if_due(view)
+
+    def _start_period(self, view: View, slots: int) -> int:
+        """After a length change, refit at most one leader from each lineage."""
+        old = View.load(self.store, dict(self.settings, _period=int(self.state["period"])))
+        period = int(self.settings["_period"])
+        ev = self.settings["evaluation"]
+        how = ev["on_length_change"]
+        resume = how == "continue" or (how == "auto" and not ev["schedule_depends_on_length"] and ev["keep_checkpoints"])
+        by_lineage = {}
+        for cand in old.scored():
+            by_lineage.setdefault(cand["lineage"], cand["id"])
+        leaders = list(by_lineage.values())[:min(slots, int(ev["leaders_refit"]))]
+        for cand in leaders:
+            run = self.designer.again(view, cand, "reference", int(ev["seed"]), self.settings, period=period)
+            if resume:
+                fits = (old.runs[r] for r in reversed(old.cands[cand]["runs"]))
+                run["continue_from"] = self.checkpoint_dir(next(r for r in fits if old.full_value(r) is not None))
+            self.queue(run)
+        self.ledger({"kind": "period", "period": period, "leaders": leaders,
+                     "how": "continued from checkpoints" if resume else "fitted again"})
+        self.state.update(screen={}, period=period)
+        self._save_state()
+        return len(leaders)
+
+    def _analyse_if_due(self, view: View) -> None:
         self._resume_analysis()
+        harness = self.settings["harness"]
+        every = int(harness["analyst_every"] or 0)
+        if harness["level"] == "minimal" or every <= 0 or self.state.get("pending_analysis"):
+            return
         since = int(self.state["analysed"])
-        seen = audit.analysis_results(view)
         failed_at = int(self.state.get("analysis_failed_at", 0))
-        if not self.draining and not self.stop_now and level != "minimal" and every > 0 \
-                and not self.state.get("pending_analysis") and sum(not cached_score(r) for r in seen[since:]) >= every \
-                and (failed_at <= since or any(not cached_score(r) for r in seen[failed_at:])) \
-                and not any(item[0] == "analyst" for item in self.side) and not self.agents.available() \
-                and not strategist.reserve_reached(self.agents, self.settings):
+        seen = audit.analysis_results(view)
+        # Cached parents remain context. Only fresh results trigger a batch or retry.
+        if sum(not cached_score(r) for r in seen[since:]) < every:
+            return
+        if failed_at > since and not any(not cached_score(r) for r in seen[failed_at:]):
+            return
+        if self._can_advise("analyst"):
             self.state["analysed"] = len(seen)
-            self.side.append(("analyst", self.pool.submit(audit.analyse, self.store, self.agents, self.designer, view,
-                                                          self.settings, since), since))
-        # A review falls due when the evaluations spent pass its share of the budget. What is remembered is the
-        # number spent at the last one, not the share: when the budget is raised, the shares that now lie ahead
-        # are reviewed again.
+            future = self.pool.submit(audit.analyse, self.store, self.agents, self.designer, view, self.settings, since)
+            self.side.append(("analyst", future, since))
+
+    def _review_if_due(self, view: View) -> None:
+        # Remember spend so raising the budget can make a review due again.
         spent, total = self.spent(view), float(self.settings["budget"]["evaluations"] or 0)
-        if "review_at" not in self.state:      # a run from before this was kept: nothing behind it is reviewed twice
-            self.state["review_at"] = spent if self.state["reviewed"] else 0.0
+        self.state.setdefault("review_at", spent if self.state["reviewed"] else 0.0)
         due = [p for p in form.review_points(self.settings)
                if p < 1.0 and total > 0 and float(self.state["review_at"]) < p * total <= spent]
         if due:
@@ -1100,21 +1113,21 @@ class Controller:
     def final_refits(self, view: View) -> bool:
         """When the search's own share of the budget is spent: queue one more fit, on a new seed, of each of the
         best designs. True if any were queued now."""
-        count = int(self.settings["evaluation"].get("final_refits") or 0)
-        if count <= 0 or self.state.get("final_queued"):
+        count = int(self.reserve())
+        if count <= 0:
             return False
         # The person may have reduced the budget while earlier jobs were running.
         best = view.scored()[:min(count, self.funded_slots(view, include_reserved=True))]
         if not best:
             return False
         self.state["final_queued"] = True
-        write_json(os.path.join(self.run_dir, "controller.json"), self.state)   # so a restart does not queue them twice
+        self._save_state()   # so a restart does not queue them twice
         seed = int(self.settings["evaluation"]["seed"])
         for cand in best:
             self.queue(self.designer.again(view, cand["id"], "final", seed + len(cand["runs"]), self.settings))
         self.ledger({"kind": "repeat", "what": "final", "designs": [c["id"] for c in best], "status": "applied",
                      "why": "evaluation.final_refits: the best designs are fitted again before the search ends"})
-        return bool(best)
+        return True
 
     def repeats(self, view: View, designs: List[Dict[str, Any]], slots: int) -> None:
         ev = self.settings["evaluation"]
@@ -1139,11 +1152,11 @@ class Controller:
                 slots -= 1
             if queued < until:
                 self.state["noise_queued"] = until
-                write_json(os.path.join(self.run_dir, "controller.json"), self.state)
+                self._save_state()
             done = [view.runs[r] for r in cand["runs"] if view.runs[r]["performance"].get("status") in ENDED]
             if len(cand["runs"]) >= fits and len(done) == len(cand["runs"]):
                 self.state["noise_measured"] = True
-                write_json(os.path.join(self.run_dir, "controller.json"), self.state)
+                self._save_state()
                 scores = [view.display(v) for v in cand["values"]]
                 spread = _spread(cand["values"])
                 if spread:
@@ -1169,26 +1182,19 @@ class Controller:
     # --- the strategist and the spend governor ---------------------------------------------------
     def strategy_turn(self, view: View, room: bool) -> None:
         s = self.settings["strategist"]
-        # Decisions of a meeting that has ended are checked and applied here, on the controller's own thread.
-        pending_side = []
-        for kind, future, since in self.side:
-            if kind != "strategist" or not future.done():
-                pending_side.append((kind, future, since))
+        for _, future, _ in self._completed_side(meetings=True):
+            try:
+                decisions = future.result()
+            except Exception as exc:
+                self.ledger({"kind": "decision", "by": strategist.BY, "action": None, "status": "refused",
+                             "why": "the meeting failed: %s: %s" % (type(exc).__name__, exc)})
             else:
-                try:
-                    decisions = future.result()
-                except Exception as exc:   # a fault in a meeting is on the record, never silent
-                    decisions = []
-                    self.ledger({"kind": "decision", "by": strategist.BY, "action": None, "status": "refused",
-                                 "why": "the meeting failed: %s: %s" % (type(exc).__name__, exc)})
                 self.take_decisions(decisions)
-                view = self.view()
-        self.side = pending_side
+            view = self.view()
         scored = strategist.designs_ever(view)
         theirs = [o for o in self.state["forced"] if not o.get("by_person")]
         if s["mode"] == "off" and theirs:
-            # Switched off: the slots the strategist had ordered are given up, and the record says so. Slots the
-            # person ordered stand.
+            # Deactivating the strategist preserves the person's orders.
             for order in theirs:
                 self.store.append("ledger", {"id": order.get("decision"), "force_given_up": "the strategist was switched off"})
             self.state["forced"] = [o for o in self.state["forced"] if o.get("by_person")]
@@ -1212,27 +1218,25 @@ class Controller:
                 self.ledger({"kind": "set", "key": step["key"], "value": step["value"], "old": form.get(self.settings, step["key"]),
                              "by": strategist.GOVERNOR, "reason": step["reason"], "status": "applied"})
                 self.refresh()
-        if s["mode"] == "off" or not room or self.draining or self.stop_now or any(item[0] == "strategist" for item in self.side) \
-                or self.agents.available() or strategist.reserve_reached(self.agents, self.settings):
+        if s["mode"] == "off" or not room or not self._can_advise("strategist"):
             return
         since = scored - int(self.state["met_at"])
         stuck = strategist.since_gain(view)
-        why = None
+        if scored < 3:
+            return
         if since >= int(s["every"]):
             why = "%d designs since the last meeting" % since
         elif stuck >= int(s["plateau"]) and since >= max(3, int(s["plateau"]) // 2):
             why = "no rise in the best score for %d designs" % stuck
-        # Outstanding writers and submitted jobs cannot be steered retroactively.
-        # Require a full window of unreserved evaluations at meeting dispatch.
+        else:
+            return
         if s["mode"] == "act" or self.settings["agents"]["backend"] in form.CLI_BACKENDS:
-            unreserved = self.funded_slots(view) - len(view.in_flight()) - len(self.designing)
-            if unreserved < int(s["horizon"]):
-                return
-        if why and scored >= 3:
-            before = int(self.state["met_at"])
-            self.state["met_at"] = scored
-            self.side.append(("strategist", self.pool.submit(strategist.meet, self.store, self.agents, view,
-                                                             dict(self.settings), why), before))
+            if self._unreserved(view) < int(s["horizon"]):
+                return  # A forecast needs a full window of designs it can still influence.
+        before = int(self.state["met_at"])
+        self.state["met_at"] = scored
+        future = self.pool.submit(strategist.meet, self.store, self.agents, view, dict(self.settings), why)
+        self.side.append(("strategist", future, before))
 
     def take_decisions(self, decisions: List[Dict[str, Any]]) -> None:
         """The decisions of one meeting, each refused, applied, or held for the person. Always on the record."""
@@ -1276,10 +1280,12 @@ class Controller:
                     entry["outcome"] = outcome
         return self.ledger(entry)
 
-    def decide(self, decision: Dict[str, Any]) -> None:
-        view = self.view()
+    def _check_decision(self, decision: Dict[str, Any], view: View, *, approving: bool = False):
         settings = dict(self.settings, _forced_queued=sum(int(o.get("left") or 0) for o in self.state["forced"]))
-        fault, effects, wait = strategist.work_out(decision, view, settings, self.store.merged_list("ledger"), self.anchor())
+        return strategist.work_out(decision, view, settings, self.store.merged_list("ledger"), self.anchor(), approving=approving)
+
+    def decide(self, decision: Dict[str, Any]) -> None:
+        fault, effects, wait = self._check_decision(decision, self.view())
         if fault:
             self.record(decision, effects, status="refused", why=fault)
         elif wait:
@@ -1295,13 +1301,13 @@ class Controller:
             self.refresh()
         if effects.get("force"):
             self.state["forced"].append(dict(effects["force"], decision=decision_id))
-            write_json(os.path.join(self.run_dir, "controller.json"), self.state)   # an order is not lost to a crash
+            self._save_state()   # an order is not lost to a crash
         if effects.get("lineage"):
             self.ledger(dict(effects["lineage"], kind="lineage", by=strategist.BY, decision=decision_id, status="applied"))
         if effects.get("note"):
             standing = [e for e in self.store.merged_list("ledger") if e.get("kind") == "note" and e.get("by") == strategist.BY
                         and e.get("status") == "active"]
-            for old in standing[:max(0, len(standing) - 2)]:   # at most three of its notes stand at once
+            for old in standing[:-2]:   # at most three of its notes stand at once
                 self.store.append("ledger", {"id": old["id"], "status": "withdrawn", "withdrawn_by": strategist.BY})
             self.ledger({"kind": "note", "text": effects["note"], "roles": ["writer"], "by": strategist.BY,
                          "decision": decision_id, "status": "active"})
@@ -1311,27 +1317,26 @@ class Controller:
         self.refresh()
 
     def answer(self, decision_id: str, yes: bool, who: Any, why: Any) -> None:
-        """The person's yes or no to a decision that was held for them. A yes is checked against the run as it
-        is now, not as it was when the decision was made: the search may have moved on."""
+        """Recheck a held decision against the current run before applying an approval."""
         kind = "approve" if yes else "decline"
-        held = [e for e in self.store.merged_list("ledger") if e.get("id") == decision_id and e.get("kind") == "decision"]
-        if not held or held[0].get("status") != "proposed":
-            state = held[0].get("status") if held else None
-            self.ledger({"kind": kind, "target": decision_id, "by": who, "status": "refused",
-                         "why": "that decision is %s, not waiting" % state if state else "no decision has that id"})
+        answer = {"kind": kind, "target": decision_id, "by": who}
+        held = self.store.merged("ledger").get(decision_id, {})
+        state = held.get("status") if held.get("kind") == "decision" else None
+        if state != "proposed":
+            fault = "that decision is %s, not waiting" % state if state else "no decision has that id"
+            self.ledger(dict(answer, status="refused", why=fault))
             return
+        answer["reason"] = why
         if not yes:
             self.store.append("ledger", {"id": decision_id, "status": "declined", "answered_by": who, "answer_reason": why})
-            self.ledger({"kind": kind, "target": decision_id, "by": who, "reason": why, "status": "applied"})
+            self.ledger(dict(answer, status="applied"))
             return
         view = self.view()
-        settings = dict(self.settings, _forced_queued=sum(int(o.get("left") or 0) for o in self.state["forced"]))
-        fault, effects, _ = strategist.work_out({"action": held[0].get("action"), "args": held[0].get("args")}, view, settings,
-                                                self.store.merged_list("ledger"), self.anchor(), approving=True)
+        fault, effects, _ = self._check_decision(held, view, approving=True)
         if fault:
             self.store.append("ledger", {"id": decision_id, "status": "refused", "answered_by": who,
                                          "why": "approved by %s, but it can no longer be done: %s" % (who, fault)})
-            self.ledger({"kind": kind, "target": decision_id, "by": who, "reason": why, "status": "refused", "why": fault})
+            self.ledger(dict(answer, status="refused", why=fault))
             return
         best = view.best()
         # Recheck the action against today's leader. Approval cannot change what the agent predicted.
@@ -1339,13 +1344,13 @@ class Controller:
                   "t": time.time(), "best_before": view.display(best["value"]) if best else None,
                   "at_evaluations": evaluation_count(view.runs.values()),
                   "period": view.period, "at_designs": strategist.designs_ever(view), "effects": effects}
-        if held[0].get("forecast_reference"):
-            outcome = strategist.score(view, held[0], int(self.settings["strategist"]["horizon"]))
+        if held.get("forecast_reference"):
+            outcome = strategist.score(view, held, int(self.settings["strategist"]["horizon"]))
             if outcome:
                 update["outcome"] = outcome
         self.store.append("ledger", update)
         self.enact(decision_id, effects, approved=True)
-        self.ledger({"kind": kind, "target": decision_id, "by": who, "reason": why, "status": "applied"})
+        self.ledger(dict(answer, status="applied"))
 
     def set_lineage(self, lineage: str, to: str, who: Any, why: Any) -> None:
         """The person retires a lineage or brings one back: the same entry the strategist writes, in their name."""
@@ -1357,7 +1362,7 @@ class Controller:
 
     def review(self, view: View, why: str, roles: Any = None, asked: bool = False) -> None:
         """A review of the agents. Past the reserve of the spend cap only one the person asked for is made."""
-        if self.draining or self.stop_now or self.agents.available() or (strategist.reserve_reached(self.agents, self.settings) and not asked):
+        if not self._can_advise("review", asked=asked):
             return
         self.side.append(("review", self.pool.submit(audit.review, self.store, self.agents, view, self.settings, why, roles), 0))
 
@@ -1446,7 +1451,7 @@ class Controller:
         timed("starting designs", self.start, view)
         view = timed("reading the records", self.view)
         self.note_turn(time.time() - began, took)
-        write_json(os.path.join(self.run_dir, "controller.json"), self.state)
+        self._save_state()
         report.status(self, view)
         return self.finished(view)
 
@@ -1507,8 +1512,7 @@ class Controller:
             self.tidy_seats(close=True)
         view = self.view()
         ended = not reason.startswith(("interrupted", "paused"))
-        if ended and not self.draining and 1.0 in form.review_points(self.settings) and "end" not in self.state["reviewed"] and not self.agents.available() \
-                and not strategist.reserve_reached(self.agents, self.settings):
+        if ended and 1.0 in form.review_points(self.settings) and "end" not in self.state["reviewed"] and self._can_advise("review"):
             self.state["reviewed"].append("end")
             try:
                 audit.review(self.store, self.agents, view, self.settings, "at the end of the run")
@@ -1516,7 +1520,7 @@ class Controller:
                 pass
         self.info.update(status="ended" if ended else "stopped", reason=reason, ended=time.strftime("%Y-%m-%d %H:%M"))
         write_json(os.path.join(self.run_dir, "run.json"), self.info)
-        write_json(os.path.join(self.run_dir, "controller.json"), self.state)
+        self._save_state()
         report.status(self, view, reason=reason)
         report.write(self, view, reason)
         study.write(self, view)

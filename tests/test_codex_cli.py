@@ -105,23 +105,6 @@ def test_strategist_cannot_change_budget_or_horizon(monkeypatch, backend):
         call(backend, "assessor", {})
 
 
-@pytest.mark.parametrize("code,stdout,stderr", [
-    (1, "", "You've hit your usage limit. PRIVATE"),
-    (1, json.dumps(dict(type="error", message="usage_limit_reached PRIVATE")), ""),
-    (0, json.dumps(dict(type="turn.failed", error=dict(message="out of credits PRIVATE"))), ""),
-])
-def test_usage_refusal_pauses_calls_without_charging_or_logging_secrets(monkeypatch, backend, caplog, code, stdout, stderr):
-    run = Mock(return_value=subprocess.CompletedProcess([], code, stdout, stderr))
-    monkeypatch.setattr(subprocess, "run", run)
-    client = ModelClient(backend, max_calls=1)
-    for _ in range(2):
-        with pytest.raises(QuotaExhausted) as error:
-            client.complete("analyst", "", "{}", {}, {})
-        assert "PRIVATE" not in str(error.value)
-    assert client.calls_used == 0 and client.paused() > 0 and run.call_count == 1
-    assert "PRIVATE" not in caplog.text
-
-
 def test_regular_error_cannot_leak_diagnostics_or_become_quota_refusal(monkeypatch, backend):
     event = json.dumps(dict(type="item.completed", item=dict(text="quota PRIVATE")))
     monkeypatch.setattr(subprocess, "run", Mock(return_value=subprocess.CompletedProcess([], 2, event, "PRIVATE")))
@@ -139,21 +122,26 @@ def test_schema_failure_retains_usage_without_echoing_answer(monkeypatch, backen
 
 
 @pytest.mark.parametrize("failure, hint", [
+    (subprocess.CompletedProcess([], 1, "", "You've hit your usage limit. PRIVATE"), "limit"),
+    (subprocess.CompletedProcess([], 1, json.dumps(dict(type="error", message="usage_limit_reached PRIVATE")), ""), "limit"),
+    (subprocess.CompletedProcess([], 0, json.dumps(dict(type="turn.failed", error={"message": "out of credits PRIVATE"})), ""), "limit"),
     (FileNotFoundError("PRIVATE"), "PATH"),
     (PermissionError("PRIVATE"), "PATH"),
     (subprocess.CompletedProcess([], 1, "", "Not signed in. PRIVATE"), "codex login"),
     (subprocess.CompletedProcess([], 0, json.dumps(dict(type="turn.failed", error={"code": "UNAUTHENTICATED"},
                                                         usage={"input_tokens": 0})), "PRIVATE"), "codex login"),
 ])
-def test_startup_or_sign_in_refusal_pauses_without_charging(backend, failure, hint, caplog):
+def test_refusal_pauses_without_charging(backend, failure, hint, caplog):
     subprocess.run.side_effect = [failure]
     client = ModelClient(backend, max_calls=1)
+    expected = QuotaExhausted if hint == "limit" else BackendUnavailable
     for _ in range(2):
-        with pytest.raises(BackendUnavailable, match=hint) as error:
+        with pytest.raises(expected, match=hint) as error:
             client.complete("analyst", "", "{}", {}, {})
         assert "PRIVATE" not in str(error.value)
     assert client.calls_used == 0 and subprocess.run.call_count == 1
-    assert "PRIVATE" not in caplog.text + client.unavailable
+    assert (client.paused() > 0) == (expected is QuotaExhausted)
+    assert "PRIVATE" not in caplog.text + (client.unavailable or "")
 
 
 @pytest.mark.parametrize("events", [
@@ -174,8 +162,9 @@ def test_failed_turn_with_usage_keeps_its_charge_and_counts(backend, events):
     assert client.calls_used == 1 and not client.paused() and not client.unavailable
 
 
-def test_other_os_errors_do_not_expose_paths(backend):
-    subprocess.run.side_effect = OSError("PRIVATE")
+@pytest.mark.parametrize("failure", [OSError("PRIVATE"), subprocess.TimeoutExpired(["PRIVATE"], 30, output="PRIVATE")])
+def test_process_errors_do_not_expose_paths_or_partial_output(backend, failure):
+    subprocess.run.side_effect = failure
     with pytest.raises(ModelError) as error:
         call(backend, "analyst", {})
     assert "PRIVATE" not in str(error.value) and error.value.usage["model"] == "codex-default"

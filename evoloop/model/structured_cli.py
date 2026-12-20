@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
 
-from .base import ModelError
+from .base import BackendUnavailable, ModelError, validate
 
 
 def strict_object(**properties):
@@ -116,3 +120,57 @@ def normalize_reply(role, reply, context):
         if decision["action"] == "stay":
             decision["args"] = {}
     return reply
+
+
+def reported_usage(usage):
+    """A billed failure must count even when the diagnostic mentions login or quota."""
+    return bool(usage) and any(usage.get(k) for k in ("input_tokens", "output_tokens", "cost_usd"))
+
+
+def record_tokens(usage, tokens):
+    # A CLI may repeat the same turn's summary or omit earlier counts on failure.
+    if isinstance(tokens, dict):
+        for key in ("input_tokens", "output_tokens"):
+            value = tokens.get(key)
+            if type(value) is int and value >= 0:
+                usage[key] = max(usage.get(key) or 0, value)
+
+
+def checked_reply(provider, role, reply, spec):
+    if validate(reply, spec):
+        raise ModelError(f"Invalid {provider} {role} reply: output did not match the requested schema")
+    return reply
+
+
+class StructuredCLIBackend:
+    """Run one schema-bound CLI turn. Each provider owns its process and reply format."""
+
+    def __init__(self, cfg, binary):
+        self.cfg = cfg
+        self.binary = shutil.which(binary) or binary
+
+    def call(self, role, system, user, schema, context=None):
+        spec, prompt = prepare_request(role, system, user, context, provider=self.provider)
+        model = self.cfg.model_for(role)
+        timeout = float(self.cfg.model.call_timeout_seconds)
+        usage = dict(cost_usd=None, model=model)
+        with tempfile.TemporaryDirectory(prefix=f"evoloop-{self.command}-") as dirname:
+            folder = Path(dirname)
+            (folder / "schema.json").write_text(json.dumps(spec), encoding="utf-8")
+            try:
+                reply = self._request(role, folder, prompt, spec, usage, timeout)
+            except subprocess.TimeoutExpired:
+                error = ModelError(f"{self.provider} {role} timed out after {timeout:g} seconds")
+            except self.start_errors:
+                raise BackendUnavailable(self.start_message) from None
+            except OSError:
+                error = ModelError(f"{self.provider} CLI could not start the request.")
+            except ModelError as exc:
+                if not hasattr(exc, "usage"):
+                    exc.usage = usage
+                raise
+            else:
+                return normalize_reply(role, reply, context), usage
+            # A timeout may contain the prompt or partial output. Record only usage.
+            error.usage = usage
+            raise error from None

@@ -13,26 +13,23 @@ from typing import BinaryIO, Iterator, List
 
 if os.name == "nt":
     import msvcrt
+    _Busy = PermissionError
 else:
     import fcntl
+    _Busy = BlockingIOError
 
 
 def _lock(handle: BinaryIO, wait: bool = True) -> bool:
-    if os.name == "nt":
-        handle.seek(0)
-        try:
+    try:
+        if os.name == "nt":
+            handle.seek(0)
             msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK if wait else msvcrt.LK_NBLCK, 1)
-        except PermissionError:
-            if wait:
-                raise
-            return False
-    else:
-        try:
+        else:
             fcntl.flock(handle, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
-        except BlockingIOError:
-            if wait:
-                raise
-            return False
+    except _Busy:
+        if wait:
+            raise
+        return False
     return True
 
 

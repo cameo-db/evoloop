@@ -32,7 +32,7 @@ import copy
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import form, schedule, strategies
-from .agents import AgentError, Agents, spend
+from .agents import AgentError, Agents, call_totals
 from .store import SCORED, Store, View, order
 
 BY = "strategist"
@@ -84,13 +84,19 @@ def spending(store: Store, agents: Agents, view: View, settings: Dict[str, Any])
     The rate is dollars per design *written* (scored, failed, refused or still training alike), over the
     last twenty designs once there are that many, so that it follows a step that made the run cheaper.
     The projection adds that rate for the designs still to be written."""
+    calls = store.read("calls")
+    return _projection(agents, view, settings, calls, call_totals(calls))
+
+
+def _projection(agents: Agents, view: View, settings: Dict[str, Any], calls: List[Dict[str, Any]],
+                totals: Dict[str, Dict[str, float]]) -> Dict[str, Any]:
     budget = settings["budget"]
     cap = budget.get("model_dollars")
     written = sorted((r for r in view.runs.values() if r.get("purpose", "search") in ("search", "trial", "not_run")),
                      key=lambda r: r.get("t", 0))
     out: Dict[str, Any] = {"dollars": round(agents.dollars, 4), "cap": cap, "calls": agents.count,
                            "designs_written": len(written), "designs_scored": designs_ever(view),
-                           "by_role": {r: round(row["dollars"], 4) for r, row in spend(store).items()}}
+                           "by_role": {r: round(row["dollars"], 4) for r, row in totals.items()}}
     if settings["agents"]["backend"] in form.CLI_BACKENDS:
         out.update(dollars=None, by_role={r: None for r in out["by_role"]})
         return out
@@ -98,7 +104,7 @@ def spending(store: Store, agents: Agents, view: View, settings: Dict[str, Any])
         rate = agents.dollars / len(written)
         if len(written) >= 20:
             start = written[-20].get("t", 0)
-            recent = sum(float(c.get("cost_usd") or 0.0) for c in store.read("calls") if c.get("t", 0) >= start)
+            recent = sum(float(c.get("cost_usd") or 0.0) for c in calls if c.get("t", 0) >= start)
             rate = recent / 20.0
         flying = sum(1 for r in view.in_flight() if r.get("purpose", "search") in ("search", "trial"))
         left = max(0.0, float(budget["evaluations"] or 0) - view.spent(settings) - flying)
@@ -127,7 +133,8 @@ def facts(store: Store, agents: Agents, view: View, settings: Dict[str, Any], wh
     families = [(view.models.get(r.get("model")) or {}).get("family") for r in recent]
     distances = [r["history"].get("distance") for r in recent[-10:] if isinstance(r["history"].get("distance"), (int, float))]
     best = view.best()
-    card = audit.scorecard(store, view, float(settings["schedule"]["founder_credit"]))
+    calls = store.read("calls")
+    card = audit.scorecard_from_calls(calls, view, float(settings["schedule"]["founder_credit"]))
     cross = {k: v for k, v in card["by_move"].items() if k in form.CROSS_KINDS}
     population = strategies.make(settings).population(view, settings)
     earlier = [{"id": e["id"], "action": e.get("action"), "args": e.get("args"), "status": e.get("status"),
@@ -137,7 +144,7 @@ def facts(store: Store, agents: Agents, view: View, settings: Dict[str, Any], wh
         "why_now": why,
         "budget": {"evaluations": settings["budget"]["evaluations"], "spent": round(view.spent(settings), 1),
                    "fraction": round(schedule.fraction_used(view, settings), 3)},
-        "agent_spend": spending(store, agents, view, settings),
+        "agent_spend": _projection(agents, view, settings, calls, card["spend"]),
         "best": {"candidate": best["id"], "score": view.display(best["value"]), "family": best["family"]} if best else None,
         "noise_floor": view.noise,
         "designs_since_the_best_rose": since_gain(view),

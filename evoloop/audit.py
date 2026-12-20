@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from .agents import AgentError, Agents, forecast_score, spend
+from .agents import AgentError, Agents, call_totals, forecast_score
 from .schedule import credit
 from .store import Store, View, cached_score, finite_number
 
@@ -85,7 +85,11 @@ def forecasts(view: View) -> List[Dict[str, Any]]:
 
 
 def scorecard(store: Store, view: View, founder_share: float = 0.5) -> Dict[str, Any]:
-    card: Dict[str, Any] = {"spend": spend(store)}
+    return scorecard_from_calls(store.read("calls"), view, founder_share)
+
+
+def scorecard_from_calls(calls: List[Dict[str, Any]], view: View, founder_share: float) -> Dict[str, Any]:
+    card: Dict[str, Any] = {"spend": call_totals(calls)}
     rows = _forecast_rows(view)
     if rows:
         right = sum(1 for r in rows if (r["gain"] > 0) == (r["stated_gain"] > 0))
@@ -120,7 +124,7 @@ def scorecard(store: Store, view: View, founder_share: float = 0.5) -> Dict[str,
         card["coordinator"] = {"choices": len(chosen),
                                "departed_from_the_schedule": sum(1 for c in chosen if c["chose"] != c["code_would_choose"])}
     notes = {}
-    for call in store.read("calls"):
+    for call in calls:
         for note in call.get("notes_shown") or []:
             row = notes.setdefault(note, {"shown_to_calls": 0, "said_followed": 0})
             row["shown_to_calls"] += 1
@@ -261,8 +265,8 @@ def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: D
 
 def review(store: Store, agents: Agents, view: View, settings: Dict[str, Any], why: str, only: Any = None) -> None:
     """The assessor's review of each role, written for the person. `only` names the roles the person asked for."""
-    card = scorecard(store, view, float(settings["schedule"]["founder_credit"]))
     calls = store.read("calls")
+    card = scorecard_from_calls(calls, view, float(settings["schedule"]["founder_credit"]))
     wanted = only if isinstance(only, list) and only else settings["audit"]["review_roles"]
     roles = sorted({c["role"] for c in calls if c.get("role") not in ("assessor", "translator")})
     if isinstance(wanted, list):

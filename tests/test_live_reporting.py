@@ -1,10 +1,11 @@
 """Offline reporting should account for reservations without charging them as completed calls."""
 import time
 from pathlib import Path
+from unittest.mock import call, patch
 
 import pytest
 
-from evoloop import cli, form, report
+from evoloop import cli, form, report, strategist
 from evoloop.controller import Controller
 from evoloop.store import write_json
 from helpers import search
@@ -23,7 +24,10 @@ def test_estimate_tracks_live_reservations_only(tmp_path, capsys, monkeypatch, b
     controller.agents.count = 2  # A2 is reserved but has no record yet.
     snap = report.snapshot(controller, controller.view())
     path = str(Path(controller.run_dir) / "status.json")
-    monkeypatch.setattr("evoloop.agents.make_backend", lambda cfg: pytest.fail("estimate initialized the provider"))
+    monkeypatch.setattr("evoloop.agents.make_backend", lambda cfg: pytest.fail("offline command initialized the provider"))
+
+    for command in ("report", "leaderboard"):
+        assert cli.main([command, folder, "--name", "t"]) == 0
 
     def estimate(**changes):
         write_json(path, dict(snap, **changes))
@@ -48,6 +52,14 @@ def test_estimate_tracks_live_reservations_only(tmp_path, capsys, monkeypatch, b
         controller.store.append("calls", {"id": call, "role": "writer"})
     ahead = estimate()
     assert remaining + "1" in ahead and "in progress" not in ahead
+
+
+def test_strategy_uses_one_call_log_snapshot(tmp_path):
+    controller = Controller(search(tmp_path), "t")
+    controller.pool.shutdown()
+    with patch.object(controller.store, "read", wraps=controller.store.read) as read:
+        strategist.facts(controller.store, controller.agents, controller.view(), controller.settings, "review")
+    assert read.call_args_list.count(call("calls")) == 1
 
 
 def test_chat_observes_a_call_limit_changed_between_messages(tmp_path, monkeypatch):

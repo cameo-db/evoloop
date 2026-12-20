@@ -17,7 +17,7 @@ Rules, all computed from the results:
 from __future__ import annotations
 
 import random
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterable, List, Optional
 
 from ..schedule import fraction_used, phase_at
 from ..store import ENDED, View
@@ -50,19 +50,25 @@ def control(view: View, lin: Dict[str, Any], settings: Dict[str, Any]) -> Any:
     return None if fits else lin["best_candidate"]
 
 
+def _flat_moves(results: Iterable, noise: float, best: Optional[float] = None) -> int:
+    """Count local moves since the last improvement above noise."""
+    flat = 0
+    for run, value in results:
+        if value is None:
+            continue
+        if best is None or value > best + noise:
+            best, flat = value, 0
+        elif run["history"].get("mode") == "local":
+            flat += 1
+    return flat
+
+
 def state(view: View, settings: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     pop = settings["population"]
     lineages = view.lineages()
     for lin in lineages.values():
         finished = [view.runs[r] for r in lin["runs"] if view.runs[r]["performance"].get("status") in ENDED]
-        flat, best = 0, None
-        for run, value in designs(view, finished):
-            if value is None:
-                continue
-            if best is None or value > best + view.noise:
-                best, flat = (value if best is None else max(best, value)), 0
-            elif run["history"].get("mode") == "local":
-                flat += 1
+        flat = _flat_moves(designs(view, finished), view.noise)
         # A trial is a number of attempts, whatever came of them: a lineage whose children keep failing leaves
         # its trial like any other and does not hold the local slots for ever.
         # A seed fitted here is its lineage's first attempt, just like a baseline or a new design.
@@ -95,13 +101,8 @@ def state(view: View, settings: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         elif word["to"] == "revived":
             ended = [view.runs[r] for r in lin["runs"] if view.full_value(view.runs[r]) is not None]
             before = [view.full_value(r) for r in ended if r.get("ended", 0) <= word["t"]]
-            best, flat = (max(before) if before else None), 0
-            for run in sorted((r for r in ended if r.get("ended", 0) > word["t"]), key=lambda r: r.get("ended", 0)):
-                value = view.full_value(run)
-                if best is None or value > best + view.noise:
-                    best, flat = (value if best is None else max(best, value)), 0
-                elif run["history"].get("mode") == "local":
-                    flat += 1
+            later = sorted((r for r in ended if r.get("ended", 0) > word["t"]), key=lambda r: r.get("ended", 0))
+            flat = _flat_moves(((r, view.full_value(r)) for r in later), view.noise, max(before, default=None))
             lin["flat"] = flat
             if flat >= int(pop["retire_after"]):
                 lin["state"] = "retired"

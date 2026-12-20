@@ -125,15 +125,19 @@ def test_missing_prerequisites_pause_without_spending_calls(service, failure):
      "requires account verification"),
     (completed(result(status="ERROR", error="ACCOUNT_VERIFICATION_REQUIRED PRIVATE", usage={}), code=1),
      "requires account verification"),
+    (completed(result(status="ERROR", error="RESOURCE_EXHAUSTED PRIVATE",
+                      usage=dict(input_tokens=0, output_tokens=0)), code=1), "limit"),
+    (completed(code=1, stderr="quota exceeded PRIVATE"), "limit"),
+    (OSError("PRIVATE"), "PATH"),
 ])
-def test_sign_in_refusal_after_preflight_pauses_without_charge(service, failure, reason, caplog):
+def test_refusal_after_preflight_pauses_without_charge(service, failure, reason, caplog):
     run = process(completed(), failure)
     for _ in range(2):
         with pytest.raises(AgentsUnavailable, match=reason) as error:
             service.call("analyst", {})
         assert "PRIVATE" not in str(error.value)
     assert run.call_count == 2 and service.count == service.client.calls_used == 0
-    assert not service.store.read("calls") and service.client.paused() == 0
+    assert not service.store.read("calls") and (service.client.paused() > 0) == (reason == "limit")
     assert "PRIVATE" not in caplog.text + service.available()
 
 
@@ -142,20 +146,6 @@ def test_authentication_words_in_a_successful_reply_are_data(service):
     process(completed(), completed(result(dict(ANALYSIS, note=note))))
     assert service.call("analyst", {})["note"] == note
     assert service.count == service.client.calls_used == 1 and not service.available()
-
-
-@pytest.mark.parametrize("failure", [
-    completed(result(status="ERROR", error="RESOURCE_EXHAUSTED PRIVATE",
-                     usage=dict(input_tokens=0, output_tokens=0)), code=1),
-    completed(code=1, stderr="quota exceeded PRIVATE"),
-])
-def test_account_refusal_releases_call_and_pauses(service, failure, caplog):
-    run = process(completed(), failure)
-    for _ in range(2):
-        with pytest.raises(AgentsUnavailable, match="limit"):
-            service.call("analyst", {})
-    assert service.count == service.client.calls_used == 0 and service.client.paused() > 0
-    assert run.call_count == 2 and "PRIVATE" not in caplog.text
 
 
 @pytest.mark.parametrize("detail, tokens", [

@@ -68,39 +68,39 @@ The commands.
 | [`cmd_setup(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L325) | The questions one at a time in the terminal. |
 | [`cmd_form(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L339) | The questions as a self-contained HTML form. |
 | [`cmd_plan(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L356) |  |
-| [`cmd_estimate(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L368) | What the agents will cost: before a run from the brief; during one, from its own calls so far. |
-| [`cmd_guide(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L428) |  |
-| [`menu_topics()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L439) |  |
-| [`cmd_menu(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L444) |  |
-| [`cmd_skills(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L456) | The skill library: the list, a search of it, one skill in full, or one written out as a folder to edit. |
-| [`cmd_site(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L552) | The site file: what is particular to this machine. |
-| [`cmd_run(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L586) |  |
-| [`offline(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L598) | A controller object for reading a run, with nothing started. |
-| [`cmd_status(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L608) |  |
-| [`cmd_show(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L665) | One run: where it came from, what its design changed against its parent, how it ended. |
-| [`cmd_report(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L704) |  |
-| [`cmd_study(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L715) |  |
-| [`cmd_set(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L727) |  |
-| [`cmd_note(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L743) |  |
-| [`cmd_withdraw(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L749) |  |
-| [`cmd_stop(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L755) |  |
-| [`cmd_chat(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L761) | Talk with the agent that runs the search. |
-| [`cmd_check(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L833) | One training run of the code as it stands, killed, started again and asked to stop: does the evaluator report, resume and stop as a search needs? |
-| [`cmd_rerun(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L844) |  |
-| [`cmd_reply(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L851) |  |
-| [`cmd_rehash(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L857) |  |
-| [`cmd_force(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L864) |  |
-| [`cmd_import(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L871) |  |
-| [`import_study(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L886) | Designs from a study file: a path, or a link to one (a study.json downloaded from CAMEO, or another search's). |
-| [`cmd_reference(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L915) | A row on the leaderboard for a model that is not part of the search: a published baseline, an earlier run's best. |
-| [`cmd_leaderboard(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L942) |  |
-| [`cmd_controller(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L982) | A Slurm job script that runs the search and requeues itself at its time limit. |
-| [`cmd_lineage(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L1023) |  |
-| [`cmd_answer(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L1031) |  |
-| [`cmd_review(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L1037) |  |
-| [`cmd_steer(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L1043) | The person's words, turned into ledger entries by the translator, shown back, applied only with --yes. |
-| [`build_parser()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L1097) |  |
-| [`main(argv)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L1237) |  |
+| [`cmd_estimate(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L386) | What the agents will cost: before a run from the brief; during one, from its own calls so far. |
+| [`cmd_guide(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L433) |  |
+| [`menu_topics()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L444) |  |
+| [`cmd_menu(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L449) |  |
+| [`cmd_skills(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L461) | The skill library: the list, a search of it, one skill in full, or one written out as a folder to edit. |
+| [`cmd_site(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L557) | The site file: what is particular to this machine. |
+| [`cmd_run(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L591) |  |
+| [`offline(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L603) | Open an existing run. |
+| [`cmd_status(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L617) |  |
+| [`cmd_show(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L674) | One run: where it came from, what its design changed against its parent, how it ended. |
+| [`cmd_report(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L711) |  |
+| [`cmd_study(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L720) |  |
+| [`cmd_set(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L730) |  |
+| [`cmd_note(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L746) |  |
+| [`cmd_withdraw(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L752) |  |
+| [`cmd_stop(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L758) |  |
+| [`cmd_chat(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L764) | Talk with the agent that runs the search. |
+| [`cmd_check(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L832) | One training run of the code as it stands, killed, started again and asked to stop: does the evaluator report, resume and stop as a search needs? |
+| [`cmd_rerun(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L843) |  |
+| [`cmd_reply(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L850) |  |
+| [`cmd_rehash(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L856) |  |
+| [`cmd_force(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L863) |  |
+| [`cmd_import(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L870) |  |
+| [`import_study(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L885) | Designs from a study file: a path, or a link to one (a study.json downloaded from CAMEO, or another search's). |
+| [`cmd_reference(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L914) | A row on the leaderboard for a model that is not part of the search: a published baseline, an earlier run's best. |
+| [`cmd_leaderboard(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L941) |  |
+| [`cmd_controller(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L979) | A Slurm job script that runs the search and requeues itself at its time limit. |
+| [`cmd_lineage(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L1020) |  |
+| [`cmd_answer(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L1028) |  |
+| [`cmd_review(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L1034) |  |
+| [`cmd_steer(args)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L1040) | The person's words, turned into ledger entries by the translator, shown back, applied only with --yes. |
+| [`build_parser()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L1090) |  |
+| [`main(argv)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/cli.py#L1230) |  |
 
 ## `controller.py` { #m-controller-py }
 
@@ -111,36 +111,36 @@ The loop.
 | Name | What it does |
 |---|---|
 | [`class Controller`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L46) |  |
-| &nbsp;&nbsp;[`.begin()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L92) | Start a new run: freeze the brief and the base, record the person's own words, queue the baseline. |
-| &nbsp;&nbsp;[`.frozen_fault()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L135) | Why nothing new may start: the frozen code (everything outside the marked blocks, and the adapter) is not what this run started with. |
-| &nbsp;&nbsp;[`.rehash()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L146) | The person's word that a change to the frozen code is meant: recorded with what changed, and the run goes on. |
-| &nbsp;&nbsp;[`.queue()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L171) | A run the loop makes itself (the baseline, a re-check, a reference for a new period): recorded at once under the next free id, so that no design written meanwhile can take the same id, then started when a slot is free. |
-| &nbsp;&nbsp;[`.read_inbox()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L179) | The person's requests, written by `evoloop set`, `note`, `stop`, `review`. |
-| &nbsp;&nbsp;[`.note_skill()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L273) | A skill's file is the person's to edit, during a run too. |
-| &nbsp;&nbsp;[`.rerun()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L339) | Train again a design whose run ended without a score, for instance after the evaluator was repaired. |
-| &nbsp;&nbsp;[`.reply()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L364) | The person's answer to a question an agent asked. |
-| &nbsp;&nbsp;[`.superseded()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L381) | Why a design that has not started is no longer the one the search would write, or None. |
-| &nbsp;&nbsp;[`.rejudge()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L400) | A design waiting for its first start is replaced when newer results have overtaken it. |
-| &nbsp;&nbsp;[`.tidy_seats()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L415) | Jobs without a design: one that has ended is forgotten, and all are cancelled when no design will come. |
-| &nbsp;&nbsp;[`.stop_grace()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L424) | Seconds a run told to stop is given before its job is cancelled. |
-| &nbsp;&nbsp;[`.screen()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L579) | A run is compared, part way, with the runs before it at the same point, and one clearly in the lower part is stopped there and charged for what it ran. |
-| &nbsp;&nbsp;[`.funded_slots()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L625) | Whole evaluations left after reserving the final refits. |
-| &nbsp;&nbsp;[`.unscored_streak()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L639) | How many of the most recent designs in a row ended without a score because they broke. |
-| &nbsp;&nbsp;[`.measures()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L653) | The figures of a result that a limit can name: its visible diagnostics, `parameters`, and `examples_per_s` from its inference speed. |
-| &nbsp;&nbsp;[`.watch_limits()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L680) | A run whose progress lines already show it outside a limit is stopped there, not trained to the end. |
-| &nbsp;&nbsp;[`.order()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L691) | The person's order for the next slots: a mode, optionally a kind of crossover or local move, and optionally an instruction the writers of those slots must follow. |
-| &nbsp;&nbsp;[`.import_designs()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L704) | Designs from an earlier run, fitted here as designs of this run. |
-| &nbsp;&nbsp;[`.import_study()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L747) | Designs from a study file (the CAMEO format this loop also writes). |
-| &nbsp;&nbsp;[`.one_new_at_a_time()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L896) | Whether designs from new families are written one after another. |
-| &nbsp;&nbsp;[`.write()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L909) | In a worker: the coordinator's choice when there is one, then the design. |
-| &nbsp;&nbsp;[`.reserve()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1094) | Evaluations held back for the re-fits at the end (`evaluation.final_refits`), until those are queued. |
-| &nbsp;&nbsp;[`.final_refits()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1100) | When the search's own share of the budget is spent: queue one more fit, on a new seed, of each of the best designs. |
-| &nbsp;&nbsp;[`.take_decisions()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1237) | The decisions of one meeting, each refused, applied, or held for the person. |
-| &nbsp;&nbsp;[`.anchor()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1253) | The settings without what the strategist changed by itself: where the person last left them. |
-| &nbsp;&nbsp;[`.answer()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1313) | The person's yes or no to a decision that was held for them. |
-| &nbsp;&nbsp;[`.set_lineage()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1350) | The person retires a lineage or brings one back: the same entry the strategist writes, in their name. |
-| &nbsp;&nbsp;[`.review()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1358) | A review of the agents. |
-| &nbsp;&nbsp;[`.note_turn()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1409) | How long the turn took goes into the status. |
+| &nbsp;&nbsp;[`.begin()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L87) | Start a new run: freeze the brief and the base, record the person's own words, queue the baseline. |
+| &nbsp;&nbsp;[`.frozen_fault()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L129) | Why nothing new may start: the frozen code (everything outside the marked blocks, and the adapter) is not what this run started with. |
+| &nbsp;&nbsp;[`.rehash()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L140) | The person's word that a change to the frozen code is meant: recorded with what changed, and the run goes on. |
+| &nbsp;&nbsp;[`.queue()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L168) | Reserve the run's ID immediately. |
+| &nbsp;&nbsp;[`.read_inbox()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L174) | The person's requests, written by `evoloop set`, `note`, `stop`, `review`. |
+| &nbsp;&nbsp;[`.note_skill()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L268) | A skill's file is the person's to edit, during a run too. |
+| &nbsp;&nbsp;[`.rerun()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L334) | Train again a design whose run ended without a score, for instance after the evaluator was repaired. |
+| &nbsp;&nbsp;[`.reply()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L359) | The person's answer to a question an agent asked. |
+| &nbsp;&nbsp;[`.superseded()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L376) | Why a design that has not started is no longer the one the search would write, or None. |
+| &nbsp;&nbsp;[`.rejudge()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L395) | A design waiting for its first start is replaced when newer results have overtaken it. |
+| &nbsp;&nbsp;[`.tidy_seats()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L410) | Jobs without a design: one that has ended is forgotten, and all are cancelled when no design will come. |
+| &nbsp;&nbsp;[`.stop_grace()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L419) | Seconds a run told to stop is given before its job is cancelled. |
+| &nbsp;&nbsp;[`.screen()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L574) | A run is compared, part way, with the runs before it at the same point, and one clearly in the lower part is stopped there and charged for what it ran. |
+| &nbsp;&nbsp;[`.funded_slots()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L620) | Whole evaluations left after reserving the final refits. |
+| &nbsp;&nbsp;[`.unscored_streak()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L638) | Count consecutive broken designs, ignoring rejections for a limit. |
+| &nbsp;&nbsp;[`.measures()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L651) | The figures of a result that a limit can name: its visible diagnostics, `parameters`, and `examples_per_s` from its inference speed. |
+| &nbsp;&nbsp;[`.watch_limits()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L678) | A run whose progress lines already show it outside a limit is stopped there, not trained to the end. |
+| &nbsp;&nbsp;[`.order()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L689) | The person's order for the next slots: a mode, optionally a kind of crossover or local move, and optionally an instruction the writers of those slots must follow. |
+| &nbsp;&nbsp;[`.import_designs()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L714) | Designs from an earlier run, fitted here as designs of this run. |
+| &nbsp;&nbsp;[`.import_study()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L750) | Designs from a study file (the CAMEO format this loop also writes). |
+| &nbsp;&nbsp;[`.one_new_at_a_time()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L903) | Serialize new families so they see each other until fits take less than ten writer calls. |
+| &nbsp;&nbsp;[`.write()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L910) | In a worker: the coordinator's choice when there is one, then the design. |
+| &nbsp;&nbsp;[`.reserve()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1107) | Evaluations held back for the re-fits at the end (`evaluation.final_refits`), until those are queued. |
+| &nbsp;&nbsp;[`.final_refits()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1113) | When the search's own share of the budget is spent: queue one more fit, on a new seed, of each of the best designs. |
+| &nbsp;&nbsp;[`.take_decisions()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1241) | The decisions of one meeting, each refused, applied, or held for the person. |
+| &nbsp;&nbsp;[`.anchor()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1257) | The settings without what the strategist changed by itself: where the person last left them. |
+| &nbsp;&nbsp;[`.answer()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1319) | Recheck a held decision against the current run before applying an approval. |
+| &nbsp;&nbsp;[`.set_lineage()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1355) | The person retires a lineage or brings one back: the same entry the strategist writes, in their name. |
+| &nbsp;&nbsp;[`.review()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1363) | A review of the agents. |
+| &nbsp;&nbsp;[`.note_turn()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/controller.py#L1414) | How long the turn took goes into the status. |
 
 ## `schedule.py` { #m-schedule-py }
 
@@ -220,8 +220,8 @@ Lineages kept alive side by side.
 |---|---|
 | [`designs(view, runs)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategies/lineage.py#L27) | Each design among `runs` once, in the order they were made, with its score. |
 | [`control(view, lin, settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategies/lineage.py#L42) | What `evaluation.retire_recheck` asks of a lineage about to retire: the design to fit again, "wait" while that fit runs, or None when the lineage has had its re-fit (or the person did not ask for one). |
-| [`state(view, settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategies/lineage.py#L53) |  |
-| [`class Lineage`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategies/lineage.py#L116) |  |
+| [`state(view, settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategies/lineage.py#L66) |  |
+| [`class Lineage`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategies/lineage.py#L117) |  |
 
 ## `strategies/pareto.py` { #m-strategies-pareto-py }
 
@@ -277,13 +277,14 @@ The agent roles, and the one way they are called.
 
 | Name | What it does |
 |---|---|
-| [`class AgentError`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L216) |  |
-| [`class AgentsUnavailable`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L222) | No call can be made now: the spend cap is reached, or the account's limit refused a call. |
-| [`class Agents`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L254) |  |
+| [`class AgentError`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L217) |  |
+| [`class AgentsUnavailable`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L223) | No call can be made now: the spend cap is reached, or the account's limit refused a call. |
+| [`class Agents`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L252) |  |
 | &nbsp;&nbsp;[`.available()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L304) | Why no call can be made now, or None. |
-| &nbsp;&nbsp;[`.draw_writer()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L322) | The model for one writer call when several write (`agents.writer_mix`): by counting, so the realised shares follow the shares set, whatever the order the calls come in. |
-| [`forecast_score(gain, probability_better)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L452) | Weight a predicted gain by the chance of improvement and a loss by the chance of no improvement. |
-| [`spend(store)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L457) | Agent cost by role: calls, dollars, seconds, failures. |
+| &nbsp;&nbsp;[`.draw_writer()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L322) | Pick the model furthest below its share after counting the next call. |
+| [`forecast_score(gain, probability_better)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L456) | Weight a predicted gain by the chance of improvement and a loss by the chance of no improvement. |
+| [`spend(store)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L461) | Agent cost by role: calls, dollars, seconds, failures. |
+| [`call_totals(calls)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L466) | Aggregate a single snapshot of the call log for reporting or token estimates. |
 
 ## `space.py` { #m-space-py }
 
@@ -327,26 +328,26 @@ Running a design: one job per training run, on this machine or through Slurm.
 | [`larger_available(run, compute)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L61) | Whether a design too large for its GPU can still be moved to a larger one. |
 | [`seconds(limit)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L67) | A Slurm time limit in seconds: minutes, minutes:seconds, hours:minutes:seconds, days-hours, days-hours:minutes or days-hours:minutes:seconds. |
 | [`ended_by_machine(code)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L88) |  |
-| [`local_gpus()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L96) | The GPUs local jobs may use: those this process was given (CUDA_VISIBLE_DEVICES, as inside a Slurm job that holds several), else every GPU nvidia-smi lists. |
-| [`command(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L110) | The quick check, when there is one, then the run command. |
-| [`clean_env(extra)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L117) | Designs are model-written code: credentials do not go into their environment. |
-| [`class Local`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L124) | Jobs as processes on this machine. |
-| &nbsp;&nbsp;[`.take_gpus()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L135) | The GPUs a job is given: the least used ones, so that jobs share a GPU only when there are more jobs at once than GPUs. |
-| &nbsp;&nbsp;[`.end()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L145) | Stop the job and everything it started: the job is the leader of its own process group. |
-| &nbsp;&nbsp;[`.withdraw()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L190) | A local job starts at once: there is never a waiting design to take back. |
-| [`class Slurm`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L229) | Each run its own Slurm job, followed by its job id. |
-| &nbsp;&nbsp;[`.pick_qos()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L245) | The first QoS with room: `qos` may be one name or a list in order of preference, [{name: a, max_jobs: 8}, {name: b}]; the last takes the rest. |
-| &nbsp;&nbsp;[`.assign()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L261) | Give a job the design it will train: what it does once it starts, written where the job looks for it. |
-| &nbsp;&nbsp;[`.withdraw()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L283) | Take back the design of a job that has not started, so that another can be given to it. |
-| &nbsp;&nbsp;[`.shutdown()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L375) | Nothing: the jobs go on, and the controller reattaches to them when it starts again. |
-| [`in_block(compute)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L379) | Whether the designs run inside one Slurm job that holds every GPU, as processes of that job. |
-| [`make(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L384) |  |
-| [`reached(out_dir)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L391) | The furthest step a run has reported, over every start of it. |
-| [`read_progress(out_dir, every)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L397) | The progress lines of a run. |
-| [`tell(out_dir, action, allowance)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L414) |  |
-| [`tail(out_dir, lines)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L422) |  |
-| [`excerpt(out_dir, workdir, frames, cap)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L430) | What went wrong, short enough to show a writer: the last traceback in the job's log cut to its final frames and the exception, with the working copy's path taken off file names (they read as the project's own files). |
-| [`error_line(text)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L473) | The line of an excerpt that names the error: the exception, or its last line when there is no traceback. |
+| [`local_gpus()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L105) | The GPUs local jobs may use: those this process was given (CUDA_VISIBLE_DEVICES, as inside a Slurm job that holds several), else every GPU nvidia-smi lists. |
+| [`command(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L119) | The quick check, when there is one, then the run command. |
+| [`clean_env(extra)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L126) | Designs are model-written code: credentials do not go into their environment. |
+| [`class Local`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L133) | Jobs as processes on this machine. |
+| &nbsp;&nbsp;[`.take_gpus()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L144) | The GPUs a job is given: the least used ones, so that jobs share a GPU only when there are more jobs at once than GPUs. |
+| &nbsp;&nbsp;[`.end()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L154) | Stop the job and everything it started: the job is the leader of its own process group. |
+| &nbsp;&nbsp;[`.withdraw()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L195) | A local job starts at once: there is never a waiting design to take back. |
+| [`class Slurm`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L234) | Each run its own Slurm job, followed by its job id. |
+| &nbsp;&nbsp;[`.pick_qos()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L250) | The first QoS with room: `qos` may be one name or a list in order of preference, [{name: a, max_jobs: 8}, {name: b}]; the last takes the rest. |
+| &nbsp;&nbsp;[`.assign()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L266) | Give a job the design it will train: what it does once it starts, written where the job looks for it. |
+| &nbsp;&nbsp;[`.withdraw()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L288) | Take back the design of a job that has not started, so that another can be given to it. |
+| &nbsp;&nbsp;[`.shutdown()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L376) | Nothing: the jobs go on, and the controller reattaches to them when it starts again. |
+| [`in_block(compute)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L380) | Whether the designs run inside one Slurm job that holds every GPU, as processes of that job. |
+| [`make(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L385) |  |
+| [`reached(out_dir)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L392) | The furthest step a run has reported, over every start of it. |
+| [`read_progress(out_dir, every)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L398) | The progress lines of a run. |
+| [`tell(out_dir, action, allowance)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L415) |  |
+| [`tail(out_dir, lines)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L423) |  |
+| [`excerpt(out_dir, workdir, frames, cap)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L431) | What went wrong, short enough to show a writer: the last traceback in the job's log cut to its final frames and the exception, with the working copy's path taken off file names (they read as the project's own files). |
+| [`error_line(text)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/jobs.py#L474) | The line of an excerpt that names the error: the exception, or its last line when there is no traceback. |
 
 ## `store.py` { #m-store-py }
 
@@ -401,22 +402,24 @@ The brief: one form that sets up a search, and the settings derived from it.
 | [`questions(brief, everything)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L410) | What there is still to ask the person. |
 | [`check_value(path, value)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L441) |  |
 | [`check_phases(value)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L581) |  |
-| [`cli_fault(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L601) | Check the effective configuration at confirmation and before reserving a call. |
-| [`problems(brief)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L628) |  |
-| [`warnings(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L637) | Combinations that work against each other. |
-| [`digest(brief)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L713) |  |
-| [`confirm(folder, name)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L718) |  |
-| [`skills_changed(brief, folder)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L739) | The skills whose files are not as they were when the brief was confirmed (edited, or no longer usable). |
-| [`confirmed(brief)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L748) |  |
-| [`tracked_columns(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L753) | The leaderboard's further columns: those asked for (`report.columns`), or else every metric the brief tracks, validation first and then the test evaluations. |
-| [`at_a_glance(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L767) | What this search will actually do, in a few lines: what is optimized, who writes the designs, which agent roles run, how designs are selected and stopped, and what a later choice changed in an earlier one. |
-| [`plan_lines(brief, star, folder, cost)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L859) | The plan: what the search will do at a glance, the warnings, what the agents will cost, and then every setting with the layer its value came from. |
-| [`is_live(key)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L907) |  |
-| [`starts_period(key)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L911) |  |
-| [`check_change(key, value)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L915) | Why a setting cannot be changed during a run, or None when it can. |
-| [`review_points(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L926) |  |
-| [`rungs(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L946) | The points of a run at which designs are compared and the weaker stopped, and whether every design is subject to them (a ladder) or only the first run of a new design (the single screen). |
-| [`mean_charge(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L957) | The share of a full run that a design costs on average under the ladder, when the pool is full: with [{at: 0.1, keep: 0.5}, {at: 0.3, keep: 0.5}] half the designs cost 0.1, a quarter 0.3 and a quarter 1. |
+| [`role_choice(agents, role, draw)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L601) | A writer draw overrides role settings, which override the defaults. |
+| [`writer_shares(agents)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L609) | Use the same normalized mix to choose writers and estimate their cost. |
+| [`cli_fault(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L616) | Check the effective configuration at confirmation and before reserving a call. |
+| [`problems(brief)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L643) |  |
+| [`warnings(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L652) | Combinations that work against each other. |
+| [`digest(brief)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L728) |  |
+| [`confirm(folder, name)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L733) |  |
+| [`skills_changed(brief, folder)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L754) | The skills whose files are not as they were when the brief was confirmed (edited, or no longer usable). |
+| [`confirmed(brief)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L763) |  |
+| [`tracked_columns(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L768) | The leaderboard's further columns: those asked for (`report.columns`), or else every metric the brief tracks, validation first and then the test evaluations. |
+| [`at_a_glance(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L782) | What this search will actually do, in a few lines: what is optimized, who writes the designs, which agent roles run, how designs are selected and stopped, and what a later choice changed in an earlier one. |
+| [`plan_lines(brief, star, folder, cost)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L874) | The plan: what the search will do at a glance, the warnings, what the agents will cost, and then every setting with the layer its value came from. |
+| [`is_live(key)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L922) |  |
+| [`starts_period(key)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L926) |  |
+| [`check_change(key, value)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L930) | Why a setting cannot be changed during a run, or None when it can. |
+| [`review_points(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L941) |  |
+| [`rungs(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L961) | The points of a run at which designs are compared and the weaker stopped, and whether every design is subject to them (a ladder) or only the first run of a new design (the single screen). |
+| [`mean_charge(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/form.py#L972) | The share of a full run that a design costs on average under the ladder, when the pool is full: with [{at: 0.1, keep: 0.5}, {at: 0.3, keep: 0.5}] half the designs cost 0.1, a quarter 0.3 and a quarter 1. |
 
 ## `skill.py` { #m-skill-py }
 
@@ -502,13 +505,13 @@ What the agents will cost: an estimate before a run, and a projection during one
 | [`calls(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L69) | Agent calls by role over the whole budget: (low, expected, high). |
 | [`tokens(settings, size)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L102) | Tokens of one call by role: (in, out), expected. |
 | [`price_of(settings, role)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L129) | A role's prices: the brief's `agents.prices`, else the built-in list of models. |
-| [`chosen(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L146) | The model and the effort each role runs at. |
-| [`estimate(settings, folder, measured)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L154) | Calls, tokens and dollars by role, each as (low, expected, high). |
-| [`measured(store)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L195) | What each role's calls have cost and weighed so far in a run. |
-| [`by_level(brief, folder)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L214) | The estimate under each autonomy level, everything else in the brief as it is. |
-| [`other_models(brief, folder, now)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L224) | The same search with each of the current models for every role: what the choice of model does to the cost. |
-| [`span(values, unit, digits)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L242) |  |
-| [`lines(brief, folder)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L250) | The estimate as the plan prints it. |
+| [`chosen(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L145) | The model and the effort each role runs at. |
+| [`estimate(settings, folder, measured)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L151) | Calls, tokens and dollars by role, each as (low, expected, high). |
+| [`measured(store)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L192) | What each role's calls have cost and weighed so far in a run. |
+| [`by_level(brief, folder)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L202) | The estimate under each autonomy level, everything else in the brief as it is. |
+| [`other_models(brief, folder, now)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L212) | The same search with each of the current models for every role: what the choice of model does to the cost. |
+| [`span(values, unit, digits)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L230) |  |
+| [`lines(brief, folder)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/estimate.py#L238) | The estimate as the plan prints it. |
 
 ## `strategist.py` { #m-strategist-py }
 
@@ -522,15 +525,15 @@ The strategist, and the spend governor.
 | [`designs_ever(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L62) | Scored designs of the search over every period. |
 | [`since_gain(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L69) | Designs scored since the best score last rose by more than the noise. |
 | [`spending(store, agents, view, settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L81) | What the agents have cost, and where the run is heading. |
-| [`reserve_reached(agents, settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L114) | The last part of the agent budget is kept for writing designs: analysis, strategy, reviews and the coordinator stop when it is reached. |
-| [`facts(store, agents, view, settings, why)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L123) |  |
-| [`menu(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L162) |  |
-| [`meet(store, agents, view, settings, why)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L170) | One meeting: the decisions as the agent gave them. |
-| [`person_set(ledger, key)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L195) | Whether the person had the last word on a setting during the run: they changed it, a part of it (`schedule.local_mix.edit` for `schedule.local_mix`), or something it followed from (a change of the run type or of the budget that moved it). |
-| [`number(value)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L209) |  |
-| [`work_out(decision, view, settings, ledger, anchor, approving)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L213) | A decision turned into what it would do: (why it is refused, its effects, why it must wait). |
-| [`score(view, entry, horizon)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L330) | Score the forecast, including work already in flight. |
-| [`govern(agents, view, settings, store)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L371) | The next step that makes the run cheaper, when it is on course to pass the spend cap, or None. |
+| [`reserve_reached(agents, settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L120) | The last part of the agent budget is kept for writing designs: analysis, strategy, reviews and the coordinator stop when it is reached. |
+| [`facts(store, agents, view, settings, why)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L129) |  |
+| [`menu(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L169) |  |
+| [`meet(store, agents, view, settings, why)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L177) | One meeting: the decisions as the agent gave them. |
+| [`person_set(ledger, key)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L202) | Whether the person had the last word on a setting during the run: they changed it, a part of it (`schedule.local_mix.edit` for `schedule.local_mix`), or something it followed from (a change of the run type or of the budget that moved it). |
+| [`number(value)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L216) |  |
+| [`work_out(decision, view, settings, ledger, anchor, approving)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L220) | A decision turned into what it would do: (why it is refused, its effects, why it must wait). |
+| [`score(view, entry, horizon)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L337) | Score the forecast, including work already in flight. |
+| [`govern(agents, view, settings, store)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L378) | The next step that makes the run cheaper, when it is on course to pass the spend cap, or None. |
 
 ## `approaches.py` { #m-approaches-py }
 
@@ -579,12 +582,13 @@ Auditing the agents, like reviewing a consulting group.
 | [`spearman(pairs)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L24) |  |
 | [`forecasts(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L78) | Rounded rows for display. |
 | [`scorecard(store, view, founder_share)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L87) |  |
-| [`family_counts(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L132) |  |
-| [`merge_families(store, view, labels, keep, by, call)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L140) | Count several family labels as one. |
-| [`analyst_runs_shown(context)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L162) | The same evidence IDs for citation checks and the call record. |
-| [`analysis_results(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L198) | Keep the saved analyst cursor in completion order, including historical imports. |
-| [`analyse(store, agents, designer, view, settings, since)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L204) | The analyst's turn: lessons from the results since its last call, and questions for the person. |
-| [`review(store, agents, view, settings, why, only)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L262) | The assessor's review of each role, written for the person. |
+| [`scorecard_from_calls(calls, view, founder_share)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L91) |  |
+| [`family_counts(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L136) |  |
+| [`merge_families(store, view, labels, keep, by, call)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L144) | Count several family labels as one. |
+| [`analyst_runs_shown(context)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L166) | The same evidence IDs for citation checks and the call record. |
+| [`analysis_results(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L202) | Keep the saved analyst cursor in completion order, including historical imports. |
+| [`analyse(store, agents, designer, view, settings, since)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L208) | The analyst's turn: lessons from the results since its last call, and questions for the person. |
+| [`review(store, agents, view, settings, why, only)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L266) | The assessor's review of each role, written for the person. |
 
 ## `report.py` { #m-report-py }
 
@@ -685,9 +689,9 @@ One structured EvoLoop request per native Antigravity CLI process.
 
 | Name | What it does |
 |---|---|
-| [`build_argv(binary, folder, model, effort, timeout)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/antigravity_cli.py#L29) | Run locally with an isolated working directory and a single stdin turn. |
-| [`parse_result(proc, role, spec, usage)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/antigravity_cli.py#L41) | Accept one successful terminal result that matches the role's schema. |
-| [`class AntigravityCLIBackend`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/antigravity_cli.py#L100) |  |
+| [`build_argv(binary, folder, model, effort, timeout)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/antigravity_cli.py#L26) | Run locally with an isolated working directory and a single stdin turn. |
+| [`parse_result(proc, role, spec, usage)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/antigravity_cli.py#L38) | Accept one successful terminal result that matches the role's schema. |
+| [`class AntigravityCLIBackend`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/antigravity_cli.py#L89) |  |
 
 ## `model/base.py` { #m-model-base-py }
 
@@ -709,9 +713,9 @@ The model client: one interface over interchangeable backends (spec section 10).
 | &nbsp;&nbsp;[`.paused()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/base.py#L136) | Seconds left of a pause set by a spend/usage-limit refusal; 0 when calls may be made. |
 | &nbsp;&nbsp;[`.pause()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/base.py#L140) | Hold every call back until the limit resets: until the time the refusal names, else for `QUOTA_RETRY_SECONDS`, after which one call is let through to see whether the limit still holds. |
 | &nbsp;&nbsp;[`.complete_with_usage()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/base.py#L165) | One model call turned into a JSON object. |
-| [`class StubBackend`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/base.py#L217) | Loads a Python module exposing `respond(role, context) -> dict`; deterministic and offline. |
-| [`make_backend(cfg)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/base.py#L244) | Build the configured provider for both standalone clients and the search controller. |
-| [`make_client(cfg, calls_used)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/base.py#L271) |  |
+| [`class StubBackend`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/base.py#L215) | Loads a Python module exposing `respond(role, context) -> dict`; deterministic and offline. |
+| [`make_backend(cfg)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/base.py#L242) | Build the configured provider for both standalone clients and the search controller. |
+| [`make_client(cfg, calls_used)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/base.py#L269) |  |
 
 ## `model/catalog.py` { #m-model-catalog-py }
 
@@ -733,9 +737,9 @@ Backend: Claude Code run non-interactively as a subprocess, with no tools.
 
 | Name | What it does |
 |---|---|
-| [`build_argv(binary, system, model, effort)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/claude_code.py#L18) |  |
-| [`parse_output(stdout)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/claude_code.py#L53) | The reply text and token counts from `claude --print --output-format json`. |
-| [`class ClaudeCodeBackend`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/claude_code.py#L105) |  |
+| [`build_argv(binary, system, model, effort)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/claude_code.py#L19) |  |
+| [`parse_output(stdout)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/claude_code.py#L83) | The reply text and token counts from `claude --print --output-format json`. |
+| [`class ClaudeCodeBackend`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/claude_code.py#L101) |  |
 
 ## `model/codex_cli.py` { #m-model-codex-cli-py }
 
@@ -745,9 +749,9 @@ Run the writer, analyst and a limited strategist with an ephemeral, read-only Co
 
 | Name | What it does |
 |---|---|
-| [`build_argv(binary, folder, model, effort)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/codex_cli.py#L16) |  |
-| [`parse_result(proc, model)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/codex_cli.py#L30) | Read only token counts, model and failure status from CLI events. |
-| [`class CodexCLIBackend`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/codex_cli.py#L77) |  |
+| [`build_argv(binary, folder, model, effort)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/codex_cli.py#L13) |  |
+| [`parse_result(proc, model)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/codex_cli.py#L27) | Read only token counts, model and failure status from CLI events. |
+| [`class CodexCLIBackend`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/codex_cli.py#L69) |  |
 
 ## `model/quota.py` { #m-model-quota-py }
 
@@ -767,12 +771,16 @@ Shared prompts, schemas and reply handling for command-line agents with structur
 
 | Name | What it does |
 |---|---|
-| [`strict_object()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L9) |  |
-| [`writer_schema(blocks, count, parents)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L14) |  |
-| [`role_schema(role, context)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L30) |  |
-| [`role_prompt(role, system, user)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L67) |  |
-| [`prepare_request(role, system, user, context)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L94) | Build a schema and prompt scoped to the actions this role can take. |
-| [`normalize_reply(role, reply, context)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L107) | Convert a validated response into the controller's role-specific representation. |
+| [`strict_object()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L13) |  |
+| [`writer_schema(blocks, count, parents)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L18) |  |
+| [`role_schema(role, context)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L34) |  |
+| [`role_prompt(role, system, user)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L71) |  |
+| [`prepare_request(role, system, user, context)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L98) | Build a schema and prompt scoped to the actions this role can take. |
+| [`normalize_reply(role, reply, context)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L111) | Convert a validated response into the controller's role-specific representation. |
+| [`reported_usage(usage)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L125) | A billed failure must count even when the diagnostic mentions login or quota. |
+| [`record_tokens(usage, tokens)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L130) |  |
+| [`checked_reply(provider, role, reply, spec)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L139) |  |
+| [`class StructuredCLIBackend`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/structured_cli.py#L145) | Run one schema-bound CLI turn. |
 
 ## `__init__.py` { #m-init---py }
 
@@ -794,10 +802,10 @@ Run-local locking for model calls made by separate controller and CLI processes.
 
 | Name | What it does |
 |---|---|
-| [`locked(run_dir)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/call_slots.py#L40) |  |
-| [`active(folder)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/call_slots.py#L48) | Check for abandoned reservations while holding the common lock. |
-| [`reserve(folder, number)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/call_slots.py#L62) |  |
-| [`release(handle)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/call_slots.py#L72) |  |
+| [`locked(run_dir)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/call_slots.py#L37) |  |
+| [`active(folder)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/call_slots.py#L45) | Check for abandoned reservations while holding the common lock. |
+| [`reserve(folder, number)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/call_slots.py#L59) |  |
+| [`release(handle)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/call_slots.py#L69) |  |
 
 ## `check.py` { #m-check-py }
 

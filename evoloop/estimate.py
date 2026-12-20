@@ -17,7 +17,7 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import form, space
-from .agents import CORE, ROLES
+from .agents import CORE, ROLES, call_totals
 from .store import Store
 
 CHARS_PER_TOKEN = 4.0
@@ -132,22 +132,19 @@ def price_of(settings: Dict[str, Any], role: str) -> Optional[Dict[str, float]]:
     agents = settings["agents"]
     if agents["backend"] in form.CLI_BACKENDS:
         return None  # An account-backed CLI does not report a dollar price.
-    mix = [m for m in agents.get("writer_mix") or [] if isinstance(m, dict) and m.get("model")] if role == "writer" else []
-    if mix:      # several models write: the price of an average call, by their shares
-        whole = sum(float(m.get("share") or 0) for m in mix) or 1.0
-        rates = [(float(m.get("share") or 0) / whole, catalog.rates(m["model"], agents.get("prices"))[0]) for m in mix]
+    mix = form.writer_shares(agents) if role == "writer" else []
+    if mix:
+        rates = [(share, catalog.rates(m["model"], agents.get("prices"))[0]) for m, share in mix]
         if any(rate is None for _, rate in rates):
             return None
         return {key: sum(share * float(rate.get(key) or 0.0) for share, rate in rates) for key in rates[0][1]}
-    model = (agents.get("models") or {}).get(role) or agents.get("default_model")
+    model, _ = form.role_choice(agents, role)
     return catalog.rates(model, agents.get("prices"))[0]
 
 
 def chosen(settings: Dict[str, Any]) -> Dict[str, Tuple[Any, Any]]:
     """The model and the effort each role runs at."""
-    agents = settings["agents"]
-    return {role: ((agents.get("models") or {}).get(role) or agents.get("default_model"),
-                   (agents.get("efforts") or {}).get(role) or agents.get("effort"))
+    return {role: form.role_choice(settings["agents"], role)
             for role in ("writer", "analyst", "coordinator", "strategist", "assessor")}
 
 
@@ -194,16 +191,7 @@ def estimate(settings: Dict[str, Any], folder: Optional[str] = None, measured: O
 
 def measured(store: Store) -> Dict[str, Dict[str, float]]:
     """What each role's calls have cost and weighed so far in a run."""
-    out: Dict[str, Dict[str, float]] = {}
-    for call in store.read("calls"):
-        row = out.setdefault(call.get("role") or "?", {"calls": 0, "dollars": 0.0, "in": 0.0, "out": 0.0, "sized": 0})
-        row["calls"] += 1
-        row["dollars"] += float(call.get("cost_usd") or 0.0)
-        toks = call.get("tokens") or {}
-        if isinstance(toks.get("in"), (int, float)) and isinstance(toks.get("out"), (int, float)):
-            row["in"] += toks["in"]
-            row["out"] += toks["out"]
-            row["sized"] += 1
+    out = call_totals(store.read("calls"), tokens=True)
     for row in out.values():
         row["dollars_per_call"] = row["dollars"] / row["calls"] if row["dollars"] > 0 else 0.0
         row["tokens_in"] = row["in"] / row["sized"] if row["sized"] and row["in"] > 0 else 0.0

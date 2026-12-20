@@ -598,6 +598,21 @@ def check_phases(value: Any) -> Optional[str]:
     return None
 
 
+def role_choice(agents: Dict[str, Any], role: str, draw: Optional[Dict[str, Any]] = None) -> Tuple[Any, Any]:
+    """A writer draw overrides role settings, which override the defaults."""
+    draw = draw or {}
+    model = draw.get("model") or (agents.get("models") or {}).get(role) or agents.get("default_model")
+    effort = draw.get("effort") or (agents.get("efforts") or {}).get(role) or agents.get("effort")
+    return model, effort
+
+
+def writer_shares(agents: Dict[str, Any]) -> List[Tuple[Dict[str, Any], float]]:
+    """Use the same normalized mix to choose writers and estimate their cost."""
+    mix = [m for m in agents.get("writer_mix") or [] if isinstance(m, dict) and m.get("model")]
+    whole = sum(float(m.get("share") or 0) for m in mix) or 1.0
+    return [(m, float(m.get("share") or 0) / whole) for m in mix]
+
+
 def cli_fault(settings: Dict[str, Any]) -> Optional[str]:
     """Check the effective configuration at confirmation and before reserving a call."""
     backend = settings["agents"]["backend"]
@@ -662,19 +677,19 @@ def warnings(settings: Dict[str, Any]) -> List[str]:
     if agents["backend"] in ("anthropic_api", "claude_code"):
         from .model import catalog
         roles = ("writer", "analyst", "coordinator", "strategist", "assessor", "translator")
-        models = {role: (agents.get("models") or {}).get(role) or agents.get("default_model") for role in roles}
-        for model in sorted({m for m in models.values() if m}):
+        choices = [role_choice(agents, role) for role in roles]
+        models = {model for model, _ in choices}
+        for model in sorted(m for m in models if m):
             if catalog.rates(model, agents.get("prices"))[0] is None and agents["backend"] == "anthropic_api":
                 out.append("no price is known for %s: give agents.prices ({%s: {input: x, output: y}}, dollars per million "
                            "tokens), or the spend cap cannot count its calls and the run pauses after three of them" % (model, model))
         seen = set()
-        for role, model in models.items():
-            effort = (agents.get("efforts") or {}).get(role) or agents.get("effort")
+        for model, effort in choices:
             fault = catalog.fault(model, effort)
             if fault and fault not in seen:
                 seen.add(fault)
                 out.append(fault)
-        if not agents.get("default_model") and not all(models.values()):
+        if not agents.get("default_model") and not all(models):
             out.append("no model is set for some roles: give agents.default_model")
     if settings["evaluation"].get("inherit_weights") and not settings["evaluation"].get("keep_checkpoints"):
         out.append("evaluation.inherit_weights needs the adapter to keep checkpoints: set evaluation.keep_checkpoints, "

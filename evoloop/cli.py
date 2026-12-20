@@ -365,6 +365,24 @@ def cmd_plan(args: Any) -> int:
     return 0
 
 
+def _pending_calls(controller: Any, completed: int) -> int:
+    """Only a recent snapshot of this run can add to the completed call count."""
+    if controller.info.get("status") != "running":
+        return 0
+    snap = read_json(os.path.join(controller.run_dir, "status.json"))
+    if not isinstance(snap, dict) or snap.get("ended"):
+        return 0
+    updated, live = snap.get("updated_t"), snap.get("agents")
+    if not finite_number(updated) or not 0 <= time.time() - updated <= STALE_STATUS:
+        return 0
+    if not isinstance(live, dict) or type(live.get("calls")) is not int:
+        return 0
+    settings = controller.settings
+    if live.get("backend") != settings["agents"]["backend"] or live.get("cap_calls") != settings["budget"]["model_calls"]:
+        return 0
+    return max(0, live["calls"] - completed)
+
+
 def cmd_estimate(args: Any) -> int:
     """What the agents will cost: before a run from the brief; during one, from its own calls so far."""
     from . import estimate
@@ -375,10 +393,7 @@ def cmd_estimate(args: Any) -> int:
         for line in lines or ["give budget.evaluations in the brief first"]:
             out(line)
         return 0
-    # Estimating from the ledger needs neither provider libraries nor credentials.
-    controller = offline(args, agent_backend=object())
-    controller.refresh()
-    controller.pool.shutdown(wait=False)
+    controller = offline(args)
     view, settings = controller.view(), controller.settings
     seen = estimate.measured(controller.store)
     left = max(0.0, float(settings["budget"]["evaluations"] or 0) - view.spent(settings))
@@ -386,17 +401,7 @@ def cmd_estimate(args: Any) -> int:
     cli_name = form.CLI_NAMES.get(settings["agents"]["backend"])
     spent = sum(row["dollars"] for row in seen.values())
     completed = int(sum(row["calls"] for row in seen.values()))
-    pending = 0
-    if controller.info.get("status") == "running":
-        # The ledger records completed calls. Only a fresh, live snapshot can also
-        # account for reserved slots, and the ledger may already be ahead of it.
-        snap = read_json(os.path.join(controller.run_dir, "status.json"))
-        updated = snap.get("updated_t") if isinstance(snap, dict) else None
-        live = snap.get("agents") if isinstance(snap, dict) else None
-        if (finite_number(updated) and 0 <= time.time() - updated <= STALE_STATUS and not snap.get("ended")
-                and isinstance(live, dict) and live.get("backend") == settings["agents"]["backend"]
-                and live.get("cap_calls") == settings["budget"]["model_calls"] and type(live.get("calls")) is int):
-            pending = max(0, live["calls"] - completed)
+    pending = _pending_calls(controller, completed)
     calls = completed + pending
     if cli_name:
         cost = "Dollar cost unavailable over %d calls" % calls
@@ -595,11 +600,15 @@ def cmd_run(args: Any) -> int:
     return 0
 
 
-def offline(args: Any, *, agent_backend: Any = None) -> Any:
-    """A controller object for reading a run, with nothing started."""
+def offline(args: Any, *, command: str = "") -> Any:
+    """Open an existing run. Only interactive commands need a live model client."""
     from .controller import Controller
     run_dir(args)
-    return Controller(args.dir, args.name, agent_backend=agent_backend)
+    controller = Controller(args.dir, args.name, agent_backend=None if command else object())
+    controller.pool.shutdown(wait=False)
+    if command:
+        controller.agents.tag = "%s%d" % (command, int(time.time()))
+    return controller
 
 
 STALE_STATUS = 600.0   # seconds without a new status.json before `evoloop status` says the controller is not turning
@@ -665,8 +674,6 @@ def cmd_status(args: Any) -> int:
 def cmd_show(args: Any) -> int:
     """One run: where it came from, what its design changed against its parent, how it ended."""
     controller = offline(args)
-    controller.refresh()
-    controller.pool.shutdown(wait=False)
     view = controller.view()
     run = view.runs.get(args.run) or (view.run_of(args.run) if args.run in view.cands else None)
     if run is None:
@@ -704,23 +711,19 @@ def cmd_show(args: Any) -> int:
 def cmd_report(args: Any) -> int:
     from . import report
     controller = offline(args)
-    controller.refresh()
     view = controller.view()
     info = controller.info
     out("\n".join(report.lines(controller, view, info.get("reason") if info.get("status") != "running" else None)))
-    controller.pool.shutdown(wait=False)
     return 0
 
 
 def cmd_study(args: Any) -> int:
     from . import study
     controller = offline(args)
-    controller.refresh()
     view = controller.view()
     path = study.write(controller, view)
     out("wrote %s" % path)
     out(study.star(read_json(path)))
-    controller.pool.shutdown(wait=False)
     return 0
 
 
@@ -762,18 +765,14 @@ def cmd_chat(args: Any) -> int:
     """Talk with the agent that runs the search. It answers from the run's records, and what it decides in
     answer goes to the controller as requests, checked like any other decision and recorded."""
     from . import strategist
-    from .agents import AgentError, Agents
-    controller = offline(args)
-    controller.refresh()
-    controller.pool.shutdown(wait=False)
+    from .agents import AgentError
+    controller = offline(args, command="chat")
     if controller.settings["harness"]["conductor"] != "agent":
         raise SystemExit("this search is run by code, so there is no agent to talk to. To hand it to one: "
                          "evoloop set %s --name %s harness.conductor=agent --by NAME" % (args.dir, args.name))
-    agents = Agents(controller.settings, controller.folder, controller.store, tag="chat%d" % int(time.time()))
 
     def say(text: str) -> None:
         controller.refresh()
-        agents.update(controller.settings)
         store, view, settings = controller.store, controller.view(), controller.settings
         ledger = store.merged_list("ledger")
         talks = store.read("chat")
@@ -783,13 +782,13 @@ def cmd_chat(args: Any) -> int:
                    for e in mine if e.get("status") == "proposed"]
         context = {"objective": settings["objective"], "message": text,
                    "conversation": [{"they_said": c.get("text"), "you_said": c.get("reply")} for c in talks][-8:],
-                   "facts": strategist.facts(store, agents, view, settings, "the person is talking to you"),
+                   "facts": strategist.facts(store, controller.agents, view, settings, "the person is talking to you"),
                    "menu": strategist.menu(settings), "waiting_for_them": waiting,
                    "since_you_last_spoke": [{"id": e["id"], "action": e["action"], "args": e.get("args"), "status": e.get("status"),
                                              "reason": e.get("reason")} for e in mine if e.get("t", 0) > last][-10:],
                    "the_run_is": (read_json(os.path.join(controller.run_dir, "run.json"), {}) or {}).get("status")}
         try:
-            answer = agents.call("conductor", context, about="chat")
+            answer = controller.agents.call("conductor", context, about="chat")
         except AgentError as exc:
             raise SystemExit("the conductor could not be reached: %s" % exc)
         number = "T%d" % (len(talks) + 1)
@@ -942,8 +941,6 @@ def cmd_reference(args: Any) -> int:
 def cmd_leaderboard(args: Any) -> int:
     from . import report
     controller = offline(args)
-    controller.refresh()
-    controller.pool.shutdown(wait=False)
     settings = controller.settings
     columns = args.columns or form.tracked_columns(settings)
     rows = report.leaderboard(controller.view(), args.top or int(settings["report"]["top"]),
@@ -1043,7 +1040,6 @@ def cmd_review(args: Any) -> int:
 def cmd_steer(args: Any) -> int:
     """The person's words, turned into ledger entries by the translator, shown back, applied only with --yes.
     The proposal that was shown is kept; `--yes` applies that one, and makes no second call that could differ."""
-    from .agents import Agents
     path = os.path.join(run_dir(args), "steer_pending.json")
     if args.yes:
         shown = read_json(path)
@@ -1058,13 +1054,10 @@ def cmd_steer(args: Any) -> int:
         os.remove(path)
         out("requested, exactly as shown. The controller applies it on its next turn.")
         return 0
-    controller = offline(args)
-    controller.refresh()
-    controller.pool.shutdown(wait=False)
+    controller = offline(args, command="steer")
     flat = form.flatten({k: v for k, v in controller.settings.items() if not k.startswith("_") and k != "notes"})
-    agents = Agents(controller.settings, controller.folder, controller.store, tag="steer%d" % int(time.time()))
     try:
-        reply = agents.call("translator", {
+        reply = controller.agents.call("translator", {
             "words": args.words, "settings": flat,
             "changeable": [k for k in flat if form.is_live(k) or form.starts_period(k)]}, about="steer")
     except Exception as exc:

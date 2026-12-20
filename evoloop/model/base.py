@@ -182,15 +182,13 @@ class ModelClient:
                             self._check_pause()
                     reply, usage = self.backend.call(role, system, user, schema, context)
                     break
-                except BackendUnavailable as exc:
+                except (BackendUnavailable, QuotaExhausted) as exc:
                     with self._lock:
-                        self.calls_used = max(0, self.calls_used - 1)
-                        self.unavailable = str(exc)
-                    raise
-                except QuotaExhausted as exc:   # refused by the account's limit: not charged, and pause
-                    with self._lock:
-                        self.calls_used = max(0, self.calls_used - 1)
-                    self.pause(exc)
+                        self.calls_used -= 1
+                        if isinstance(exc, BackendUnavailable):
+                            self.unavailable = str(exc)
+                    if isinstance(exc, QuotaExhausted):
+                        self.pause(exc)
                     raise
                 except TransientError:
                     attempt += 1

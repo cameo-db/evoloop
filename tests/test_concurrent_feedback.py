@@ -171,23 +171,7 @@ class Feedback(Scratch):
         c.refresh()
         for i in range(1, 4):
             c.store.append("runs", row(i, .5))
-        meeting = Future()
-        c.side = [("strategist", meeting, 0)]
-        c.state["met_at"] = 3
-        with patch.object(c.pool, "submit") as write:
-            for backend in ("claude_code", "anthropic_api", "codex_cli", "antigravity_cli"):
-                c.settings["agents"]["backend"] = backend
-                self.assertIsNone(c.agents.available())
-                c.start(c.view())
-                write.assert_not_called()
-            meeting.set_result([{"action": "direction", "args": {"text": "Try a smaller model."}}])
-            c.start(c.view())  # The worker returned, but the controller has not read its decision.
-            write.assert_not_called()
-            c.strategy_turn(c.view(), room=True)
-            c.start(c.view())
-            write.assert_called_once()
-            notes = write.call_args.args[-1]["notes"]
-            self.assertIn("Try a smaller model.", [n["text"] for n in notes])
+        self._check_writer_waits(c, 3, ("claude_code", "anthropic_api", "codex_cli", "antigravity_cli"))
 
     def test_serial_writer_waits_for_a_direction_even_with_spare_evaluations(self):
         c = self.controller()
@@ -198,15 +182,22 @@ class Feedback(Scratch):
         c.refresh()
         for i in range(1, 5):
             c.store.append("runs", row(i, .5))
+        self._check_writer_waits(c, 4, ("stub",))
+
+    def _check_writer_waits(self, c, scored, backends):
         meeting = Future()
         c.side = [("strategist", meeting, 0)]
-        c.state["met_at"] = 4
+        c.state["met_at"] = scored
         view = c.view()
         with patch.object(c.pool, "submit") as write:
-            c.start(view)
-            self.assertIsNone(c.finished(view))
+            for backend in backends:
+                c.settings["agents"]["backend"] = backend
+                self.assertIsNone(c.agents.available())
+                c.start(view)
+                write.assert_not_called()
+                self.assertIsNone(c.finished(view))
             meeting.set_result([{"action": "direction", "args": {"text": "Try a smaller model."}}])
-            c.start(view)
+            c.start(view)  # The controller still has to apply the completed meeting.
             write.assert_not_called()
             self.assertIsNone(c.finished(view))
             c.strategy_turn(view, room=True)

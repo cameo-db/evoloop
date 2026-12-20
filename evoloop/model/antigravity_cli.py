@@ -8,14 +8,11 @@ from __future__ import annotations
 
 import json
 import math
-from pathlib import Path
-import shutil
 import subprocess
-import tempfile
 import threading
 
-from .base import BackendUnavailable, ModelError, QUOTA_PATTERN, QuotaExhausted, quota_reset_time, validate
-from .structured_cli import normalize_reply, prepare_request
+from .base import BackendUnavailable, ModelError, QUOTA_PATTERN, QuotaExhausted, quota_reset_time
+from .structured_cli import StructuredCLIBackend, checked_reply, record_tokens, reported_usage
 
 # Pin session permissions even on machines configured for unattended edits.
 # A separate trusted CLI profile is still needed for any global hooks.
@@ -67,15 +64,10 @@ def parse_result(proc, role, spec, usage):
         else:
             raise ModelError("Unknown Antigravity CLI event")
     result = result or {}
-    tokens = result.get("usage")
-    if isinstance(tokens, dict):
-        for name in ("input_tokens", "output_tokens"):
-            value = tokens.get(name)
-            if type(value) is int and value >= 0:
-                usage[name] = value
+    record_tokens(usage, result.get("usage"))
     if proc.returncode or result.get("status") != "SUCCESS":
         # A refusal after generation still consumed the call.
-        if usage.get("input_tokens") or usage.get("output_tokens"):
+        if reported_usage(usage):
             raise ModelError("Antigravity CLI reported token usage but the request failed.")
         # Look for account refusals in errors only, never in generated content.
         failure = str(result.get("error") or "") + "\n" + (proc.stderr or "")
@@ -91,16 +83,16 @@ def parse_result(proc, role, spec, usage):
         if not result and not proc.returncode:
             raise ModelError("Missing Antigravity CLI result")
         raise ModelError(f"Antigravity CLI failed (exit {proc.returncode}). Check the CLI version, model and effort.")
-    reply = result.get("structured_output")
-    if validate(reply, spec):
-        raise ModelError(f"Invalid Antigravity {role} reply: output did not match the requested schema")
-    return reply
+    return checked_reply("Antigravity", role, result.get("structured_output"), spec)
 
 
-class AntigravityCLIBackend:
+class AntigravityCLIBackend(StructuredCLIBackend):
+    provider, command = "Antigravity", "agy"
+    start_errors = OSError
+    start_message = "Cannot start Antigravity CLI. Check 'agy' on PATH and resume."
+
     def __init__(self, cfg, binary="agy"):
-        self.cfg = cfg
-        self.binary = shutil.which(binary) or binary
+        super().__init__(cfg, binary)
         self._login_lock = threading.Lock()
         self._signed_in = False
 
@@ -122,28 +114,11 @@ class AntigravityCLIBackend:
                                          "account verification and resume the search.")
             self._signed_in = True
 
-    def call(self, role, system, user, schema, context=None):
-        spec, prompt = prepare_request(role, system, user, context, provider="Antigravity")
-        model = self.cfg.model_for(role)
-        timeout = float(self.cfg.model.call_timeout_seconds)
-        usage = {"cost_usd": None, "model": model, "input_tokens": None, "output_tokens": None}
-        with tempfile.TemporaryDirectory(prefix="evoloop-agy-") as dirname:
-            folder = Path(dirname)
-            self._check_login(folder, timeout)
-            (folder / "schema.json").write_text(json.dumps(spec), encoding="utf-8")
-            args = build_argv(self.binary, folder, model, self.cfg.effort_for(role), timeout)
-            request = json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
-            try:
-                proc = subprocess.run(args, input=request, cwd=folder, capture_output=True,
-                                      encoding="utf-8", errors="replace", timeout=timeout)
-                reply = parse_result(proc, role, spec, usage)
-            except subprocess.TimeoutExpired:
-                error = ModelError(f"Antigravity {role} timed out after {timeout:g} seconds")
-                error.usage = usage
-                raise error from None
-            except OSError:
-                raise BackendUnavailable("Cannot start Antigravity CLI. Check 'agy' on PATH and resume.") from None
-            except ModelError as error:
-                error.usage = usage
-                raise
-            return normalize_reply(role, reply, context), usage
+    def _request(self, role, folder, prompt, spec, usage, timeout):
+        usage.update(input_tokens=None, output_tokens=None)
+        self._check_login(folder, timeout)
+        args = build_argv(self.binary, folder, usage["model"], self.cfg.effort_for(role), timeout)
+        request = json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
+        proc = subprocess.run(args, input=request, cwd=folder, capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=timeout)
+        return parse_result(proc, role, spec, usage)

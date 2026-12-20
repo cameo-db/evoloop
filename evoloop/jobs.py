@@ -93,6 +93,15 @@ def ended_by_machine(code: int) -> Optional[str]:
     return None
 
 
+def _exit_state(code: int, **details: Any) -> Dict[str, Any]:
+    reason = ended_by_machine(code)
+    if reason:
+        return {"state": "machine", "why": reason}
+    if code == LARGER_EXIT:
+        return {"state": "larger"}
+    return {"state": "ended", "exit": code, **details}
+
+
 def local_gpus() -> List[str]:
     """The GPUs local jobs may use: those this process was given (CUDA_VISIBLE_DEVICES, as inside a
     Slurm job that holds several), else every GPU nvidia-smi lists. Empty when there is none to hand out."""
@@ -180,11 +189,7 @@ class Local:
             return {"state": "running"}
         self.procs.pop(run["id"], None)
         self.held.pop(run["id"], None)
-        if ended_by_machine(code):
-            return {"state": "machine", "why": ended_by_machine(code)}
-        if code == LARGER_EXIT:
-            return {"state": "larger"}
-        return {"state": "ended", "exit": code}
+        return _exit_state(code)
 
     @staticmethod
     def withdraw(job: Dict[str, Any]) -> bool:
@@ -358,11 +363,7 @@ class Slurm:
             return {"state": "running"}
         if state in INFRASTRUCTURE:
             return {"state": "machine", "why": "Slurm ended the job as %s (exit %d)" % (state, code)}
-        if ended_by_machine(code):
-            return {"state": "machine", "why": ended_by_machine(code)}
-        if code == LARGER_EXIT:
-            return {"state": "larger"}
-        return {"state": "ended", "exit": code, "slurm_state": state}
+        return _exit_state(code, slurm_state=state)
 
     def cancel(self, run: Dict[str, Any]) -> None:
         job_id = (run.get("job") or {}).get("job_id")
