@@ -77,9 +77,13 @@ def parse_result(proc, role, spec, usage):
         # Look for account refusals in errors only, never in generated content.
         failure = str(result.get("error") or "") + "\n" + (proc.stderr or "")
         message = failure.replace("_", " ")
-        if "authentication required" in message.lower() or "authentication failed" in message.lower():
+        detail = message.lower()
+        if "account verification is required" in detail or "account verification required" in detail:
+            raise BackendUnavailable("Antigravity requires account verification. Complete verification with Google, "
+                                     "run 'agy login' and resume the search.")
+        if any(phrase in detail for phrase in ("authentication required", "authentication failed", "not signed in")):
             raise BackendUnavailable("Antigravity login required. Run 'agy login' and resume the search.")
-        if QUOTA_PATTERN.search(message) or "resource exhausted" in message.lower():
+        if QUOTA_PATTERN.search(message) or "resource exhausted" in detail:
             raise QuotaExhausted("Antigravity account usage limit reached", quota_reset_time(message))
         if not result and not proc.returncode:
             raise ModelError("Missing Antigravity CLI result")
@@ -111,7 +115,8 @@ class AntigravityCLIBackend:
             except subprocess.TimeoutExpired:
                 raise BackendUnavailable("Antigravity login check timed out. Check 'agy login --status' and resume.") from None
             if proc.returncode:
-                raise BackendUnavailable("Antigravity login required. Run 'agy login' and resume the search.")
+                raise BackendUnavailable("Antigravity login required. Run 'agy login', complete any requested "
+                                         "account verification and resume the search.")
             self._signed_in = True
 
     def call(self, role, system, user, schema, context=None):

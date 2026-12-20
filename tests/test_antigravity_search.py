@@ -52,6 +52,7 @@ def test_antigravity_writer_runs_cpu_evaluation_and_reports_call_cap(tmp_path, m
     monkeypatch.delenv("TEST_AGY_SIGNED_IN", raising=False)
     paused, reason = run(folder, seconds=30)
     assert reason.startswith("paused:") and "agy login" in reason
+    assert reason + " Evaluations used" in (Path(paused.run_dir) / "report.md").read_text(encoding="utf-8")
     assert not paused.store.read("calls") and paused.agents.count == 0
     monkeypatch.setenv("TEST_AGY_SIGNED_IN", "yes")
     controller, reason = run(folder, seconds=30)
@@ -73,6 +74,7 @@ def test_antigravity_writer_runs_cpu_evaluation_and_reports_call_cap(tmp_path, m
     assert study["experiment"]["run_by"]["model"] == "antigravity-default"
     assert study["experiment"]["search"]["budget"]["agent_dollars"] == "not_reported"
     report = (root / "report.md").read_text(encoding="utf-8")
+    assert reason + ". Evaluations used" in report
     assert "quadratic" in report and "Antigravity CLI calls used 1 of 1" in report
 
     capsys.readouterr()

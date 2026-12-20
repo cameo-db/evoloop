@@ -824,6 +824,12 @@ class Controller:
         if free <= 0 or self.pending or self.blocked:
             return
         committed = len(in_flight) + len(self.designing)
+        # Keep the forecast window that justified a CLI meeting available for
+        # its direction. A finished future still needs strategy_turn to apply it
+        # before a writer can see the note, even with a single worker.
+        if self.settings["agents"]["backend"] in form.CLI_BACKENDS and self.settings["strategist"]["mode"] == "act" \
+                and any(kind == "strategist" for kind, _, _ in self.side):
+            funded -= int(self.settings["strategist"]["horizon"])
         # On a busy cluster nothing more is written while `compute.max_waiting` jobs await their first start.
         # Only queued jobs for the usual GPU type count, including submissions
         # made earlier in this turn that the input view has not seen yet.
@@ -1451,6 +1457,12 @@ class Controller:
         self.read_inbox()      # a rehash asked for while the run was stopped is taken before the code is checked
         self.refresh()
         self.code_changed = self.frozen_fault()
+        if self.info.get("status") in ("stopped", "ended"):
+            # Reports and chat read run.json independently of the live status.
+            self.info.update(status="running")
+            self.info.pop("ended", None)
+            self.info.pop("reason", None)
+            write_json(os.path.join(self.run_dir, "run.json"), self.info)
         previous = {}
         for sig in (signal.SIGTERM, signal.SIGINT):
             try:

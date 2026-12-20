@@ -119,6 +119,31 @@ def test_missing_prerequisites_pause_without_spending_calls(service, failure):
     assert not service.store.read("calls") and "PRIVATE" not in service.available()
 
 
+@pytest.mark.parametrize("failure, reason", [
+    (completed(code=1, stderr="Error: not signed in; run 'agy login' PRIVATE"), "login required"),
+    (completed(code=1, stderr="Account verification is required for your personal Antigravity plan. PRIVATE"),
+     "requires account verification"),
+    (completed(result(status="ERROR", error="ACCOUNT_VERIFICATION_REQUIRED PRIVATE"), code=1),
+     "requires account verification"),
+])
+def test_sign_in_refusal_after_preflight_pauses_without_charge(service, failure, reason, caplog):
+    run = process(completed(), failure)
+    for _ in range(2):
+        with pytest.raises(AgentsUnavailable, match=reason) as error:
+            service.call("analyst", {})
+        assert "PRIVATE" not in str(error.value)
+    assert run.call_count == 2 and service.count == service.client.calls_used == 0
+    assert not service.store.read("calls") and service.client.paused() == 0
+    assert "PRIVATE" not in caplog.text + service.available()
+
+
+def test_authentication_words_in_a_successful_reply_are_data(service):
+    note = "Account verification is required when the user is not signed in."
+    process(completed(), completed(result(dict(ANALYSIS, note=note))))
+    assert service.call("analyst", {})["note"] == note
+    assert service.count == service.client.calls_used == 1 and not service.available()
+
+
 @pytest.mark.parametrize("failure", [
     completed(result(status="ERROR", error="RESOURCE_EXHAUSTED PRIVATE"), code=1),
     completed(code=1, stderr="quota exceeded PRIVATE"),

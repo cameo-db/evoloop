@@ -165,12 +165,15 @@ def lines(controller: Any, view: View, reason: Optional[str] = None) -> List[str
     out = ["# Run %s" % controller.name, "", "Goal: %s" % settings["objective"]["goal"], ""]
     if settings.get("_skill"):       # the skill whose settings and advice this search runs with
         out += ["Skill: %s." % settings["_skill"]["name"], ""]
-    out.append("State: %s. Evaluations spent: %s of %s. Agent spend: $%.2f over %d calls." % (
-        reason or "running", snap["budget"]["spent"], snap["budget"]["evaluations"], controller.agents.dollars,
+    state = (reason or "").rstrip()
+    if state and not state.endswith((".", "!", "?")):
+        state += "."
+    out.append("State: %s Evaluations spent: %s of %s. Agent spend: $%.2f over %d calls." % (
+        state or "running.", snap["budget"]["spent"], snap["budget"]["evaluations"], controller.agents.dollars,
         controller.agents.count))
     if settings["agents"]["backend"] in form.CLI_BACKENDS:
-        out[-1] = "%s. Evaluations used %s of %s. %s calls used %s of %s. Dollar cost unavailable." % (
-            reason or "Running", snap["budget"]["spent"], snap["budget"]["evaluations"],
+        out[-1] = "%s Evaluations used %s of %s. %s calls used %s of %s. Dollar cost unavailable." % (
+            state or "Running.", snap["budget"]["spent"], snap["budget"]["evaluations"],
             form.CLI_NAMES[settings["agents"]["backend"]], controller.agents.count, settings["budget"]["model_calls"])
     if snap.get("warm_start"):
         out.append(study.warm_summary(snap["warm_start"]))

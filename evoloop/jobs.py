@@ -204,6 +204,18 @@ class Local:
                 os.killpg(proc.pid, signal.SIGKILL)  # private group created in submit
             except ProcessLookupError:
                 pass
+            except PermissionError as denied:
+                # On macOS a group in the middle of exiting may deny the signal.
+                # Only accept that race if the leader exited and the group is gone.
+                try:
+                    proc.wait(timeout=0.25)
+                    os.killpg(proc.pid, 0)
+                except ProcessLookupError:
+                    pass
+                except (subprocess.TimeoutExpired, PermissionError):
+                    raise denied from None
+                else:
+                    raise
         self.cancelled[rid] = proc.wait(timeout=5)
         self.procs.pop(rid, None)
         self.held.pop(rid, None)

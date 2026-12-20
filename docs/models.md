@@ -22,7 +22,9 @@ session with a JSON output schema. See [call limits and roles](#call-limits-and-
 
 Install the [Antigravity CLI](https://antigravity.google/docs/cli/reference/) separately on the machine
 running the controller. Make sure `agy` is on its `PATH`. Sign in with `agy login` and verify the
-account with `agy login --status`. EvoLoop checks login before the first call.
+account with `agy login --status`. EvoLoop checks login before the first call. If Google requests
+account verification during sign-in, complete it and sign in again. Resume with the same run name.
+An explicit sign-in or account verification refusal pauses the search without using a model call.
 
 Select this backend explicitly in the brief. This example allows 20 calls across all roles.
 

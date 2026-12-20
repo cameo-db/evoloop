@@ -15,6 +15,29 @@ def status_file(folder, name):
     return os.path.join(folder, "runs", name, "status.json")
 
 
+def test_resumed_run_no_longer_reports_the_previous_stop(tmp_path, capsys, monkeypatch):
+    folder = search(tmp_path, budget__evaluations=3, audit__reviews="none")
+    first = Controller(folder, "t")
+    monkeypatch.setattr(first, "turn", lambda: "paused: waiting for sign-in")
+    first.run()
+    resumed = Controller(folder, "t")
+    assert resumed.info["status"] == "stopped"
+    capsys.readouterr()
+
+    def observe():
+        with open(os.path.join(resumed.run_dir, "run.json"), encoding="utf-8") as handle:
+            info = json.load(handle)
+        assert info["status"] == "running" and "ended" not in info and "reason" not in info
+        assert info["started"] == first.info["started"] and info["frozen"] == first.info["frozen"]
+        assert main(["report", folder, "--name", "t"]) == 0
+        assert "State: running." in capsys.readouterr().out
+        return "interrupted"
+
+    monkeypatch.setattr(resumed, "turn", observe)
+    assert resumed.run() == "interrupted"
+    assert resumed.info["status"] == "stopped" and resumed.info["reason"] == "interrupted"
+
+
 def test_a_long_turn_is_recorded_with_the_step_it_went_on(tmp_path, capsys):
     folder = search(tmp_path, budget__evaluations=3)
     controller = Controller(folder, "t", poll=0.2)

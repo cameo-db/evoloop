@@ -144,6 +144,49 @@ class Feedback(Scratch):
                                 forecast_reference={"candidate": "C1", "score": .6})
         self.assertEqual(audit.forecasts(view_of(row(1, .6), later, direction="minimize"))[0]["gain"], 10.)
 
+    def test_last_writer_waits_for_the_controller_to_apply_the_cli_decision(self):
+        c = self.controller()
+        c.brief["agents"].update(backend="antigravity_cli", fallbacks="off")
+        c.brief["budget"]["model_calls"] = 10
+        c.brief["strategist"] = dict(mode="act", every=3, horizon=1)
+        c.refresh()
+        for i in range(1, 4):
+            c.store.append("runs", row(i, .5))
+        meeting = Future()
+        c.side = [("strategist", meeting, 0)]
+        c.state["met_at"] = 3
+        with patch.object(c.pool, "submit") as write:
+            for backend in ("codex_cli", "antigravity_cli"):
+                c.settings["agents"]["backend"] = backend
+                self.assertIsNone(c.agents.available())
+                c.start(c.view())
+                write.assert_not_called()
+            meeting.set_result([{"action": "direction", "args": {"text": "Try a smaller model."}}])
+            c.start(c.view())  # The worker returned, but the controller has not read its decision.
+            write.assert_not_called()
+            c.strategy_turn(c.view(), room=True)
+            c.start(c.view())
+            write.assert_called_once()
+            notes = write.call_args.args[-1]["notes"]
+            self.assertIn("Try a smaller model.", [n["text"] for n in notes])
+
+    def test_cli_meeting_leaves_spare_capacity_and_releases_slots_on_failure(self):
+        c = self.controller()
+        c.settings["agents"].update(backend="antigravity_cli", fallbacks="off")
+        c.settings["budget"].update(evaluations=4, model_calls=10)
+        c.settings["strategist"].update(mode="act", horizon=2)
+        c.store.append("runs", row(1, .5))
+        meeting = Future()
+        c.side = [("strategist", meeting, 0)]
+        with patch.object(c.pool, "submit") as write:
+            c.start(c.view())
+            write.assert_called_once()
+            meeting.set_exception(RuntimeError("offline"))
+            c.strategy_turn(c.view(), room=False)
+            self.assertFalse(c.side)
+            c.start(c.view())
+            self.assertEqual(write.call_count, 2)
+
     def test_codex_meeting_requires_a_fundable_forecast(self):
         c = self.controller()
         c.settings["agents"].update(backend="codex_cli", default_model="codex-default", fallbacks="off")

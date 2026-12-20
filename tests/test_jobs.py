@@ -3,7 +3,9 @@ GPUs on a cluster, and a training run as a chain of short jobs that continue fro
 import json
 import os
 import shutil
+import subprocess
 import time
+from unittest.mock import Mock
 
 import pytest
 
@@ -331,6 +333,30 @@ def test_only_an_edit_whose_parent_was_beaten_since_is_overtaken(tmp_path):
     assert controller.superseded(dict(waiting, history={"mode": "new", "parent": None}), view) is None
     assert controller.superseded(dict(waiting, history={"mode": "local", "parent": view.run_of(better["id"])["id"]}), view) is None
     assert controller.superseded(dict(waiting, purpose="recheck"), view) is None
+
+
+@pytest.mark.parametrize("outcome", ["exited", "running", "descendants", "denied"])
+def test_local_cancel_only_accepts_a_denied_signal_if_the_group_has_exited(monkeypatch, outcome):
+    local = jobs.Local(gpus=["0"])
+    proc = Mock(pid=1234)
+    proc.poll.return_value = None
+    proc.wait.return_value = 0
+    if outcome == "running":
+        proc.wait.side_effect = subprocess.TimeoutExpired("job", 0.25)
+    local.procs["probe"] = proc
+    local.held["probe"] = ["0"]
+    probe = {"exited": ProcessLookupError(), "denied": PermissionError()}.get(outcome)
+    signal_group = Mock(side_effect=[PermissionError("stop denied"), probe])
+    monkeypatch.setattr(jobs.os, "killpg", signal_group)
+    if outcome == "exited":
+        local.cancel({"id": "probe"})
+        assert local.cancelled == {"probe": 0} and not local.procs and not local.held
+    else:
+        with pytest.raises(PermissionError, match="stop denied"):
+            local.cancel({"id": "probe"})
+        assert not local.cancelled and local.procs["probe"] is proc and local.held["probe"] == ["0"]
+    if outcome != "running":
+        signal_group.assert_called_with(proc.pid, 0)
 
 
 def test_local_cancel_waits_for_the_evaluator_before_reusing_its_files(tmp_path):
