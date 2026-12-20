@@ -21,7 +21,7 @@ import time
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
-from . import form
+from . import call_slots, form
 from .model.base import BackendUnavailable, BudgetExceeded, ModelClient, ModelError, QuotaExhausted, make_backend, validate
 from .store import Store, write_json
 
@@ -256,18 +256,10 @@ class Agents:
         self.holder = {"settings": settings, "local": threading.local()}
         self.mixed: Dict[str, int] = {}      # writer calls so far by model, when several models write
         self.folder, self.store = folder, store
-        used = store.read("calls")
-        for done in used:      # so the shares hold across a restart of the controller
-            if done.get("drawn_model"):
-                self.mixed[done["drawn_model"]] = self.mixed.get(done["drawn_model"], 0) + 1
-        self.dollars = sum(float(c.get("cost_usd") or 0.0) for c in used)
-        self.count = len(used)
-        # Refusals release budget, but IDs may already have been issued to other threads.
-        issued = [int(m.group(1)) for call in used
-                  for m in [re.match(r"^A(\d+)(?:_|$)", str(call.get("id", "")))] if m]
-        self._serial = max(issued + [self.count])
         self.lock = threading.RLock()
-        self.unpriced = sum(c.get("cost_usd") is None for c in used) if settings["agents"]["backend"] != "stub" else 0
+        self.count = self._recorded = self._serial = 0
+        self._log_size = -1
+        self._sync_calls()
         self.tag = tag   # set for calls made outside the controller (the `steer` command), so ids cannot collide
         a = settings["agents"]
         if backend is None:
@@ -278,9 +270,36 @@ class Agents:
         self.client = ModelClient(backend, max_concurrent=int(a["max_concurrent_calls"]), max_calls=None,
                                   calls_used=self.count, max_retries=int(a["max_retries"]))
 
+    def _size(self) -> int:
+        try:
+            return os.path.getsize(self.store.path("calls"))
+        except FileNotFoundError:
+            return 0
+
+    def _sync_calls(self) -> None:
+        """Include completed calls from steering commands and earlier controllers."""
+        size = self._size()
+        if size == self._log_size:
+            return
+        used = self.store.read("calls")
+        for done in used[self._recorded:]:
+            if done.get("drawn_model"):
+                key = done["drawn_model"]
+                self.mixed[key] = self.mixed.get(key, 0) + 1
+            match = re.match(r"^A(\d+)(?:_|$)", str(done.get("id", "")))
+            if match:
+                self._serial = max(self._serial, int(match.group(1)))
+        self._serial = max(self._serial, len(used))
+        self.count += len(used) - self._recorded  # keep this instance's pending calls
+        self._recorded, self._log_size = len(used), size
+        self.dollars = sum(float(c.get("cost_usd") or 0.0) for c in used)
+        paid = self.holder["settings"]["agents"]["backend"] != "stub"
+        self.unpriced = sum(c.get("cost_usd") is None for c in used) if paid else 0
+
     def update(self, settings: Dict[str, Any]) -> None:
         with self.lock:
             self.holder["settings"] = settings
+            self._sync_calls()
 
     def available(self) -> Optional[str]:
         """Why no call can be made now, or None."""
@@ -318,6 +337,14 @@ class Agents:
         try:
             return self._call(role, context, about)
         finally:
+            if getattr(local, "slot", None) is not None:
+                # A refusal or unexpected exception left no completed record.
+                with self.lock, call_slots.locked(self.store.dir):
+                    self.count -= 1
+                    if getattr(local, "model", None):
+                        self.mixed[local.model] -= 1
+                    call_slots.release(local.slot)
+                    local.slot = None
             local.model = local.effort = None
 
     def _call(self, role: str, context: Dict[str, Any], about: Any) -> Dict[str, Any]:
@@ -353,15 +380,21 @@ class Agents:
         shown = {key: len(json.dumps(value, default=str)) for key, value in context.items()}
         # Context preparation may overlap. Reserve the budget, mix draw and ID together,
         # then release the lock before doing any network or subprocess work.
-        with self.lock:
+        with self.lock, call_slots.locked(self.store.dir) as folder:
+            self._sync_calls()
             why = self.available()
             if why:
                 raise AgentsUnavailable(why)
-            drawn = self.draw_writer() if role == "writer" else None
+            held = call_slots.active(folder)
+            cap = self.holder["settings"]["budget"].get("model_calls")
+            if cap is not None and self._recorded + len(held) >= int(cap):
+                raise AgentsUnavailable("the remaining agent calls are reserved by another process")
+            self._serial = max([self._serial] + held) + 1
             local = self.holder["local"]
-            local.model, local.effort = (drawn or {}).get("model"), (drawn or {}).get("effort")
+            local.slot = call_slots.reserve(folder, self._serial)
             self.count += 1
-            self._serial += 1
+            drawn = self.draw_writer() if role == "writer" else None
+            local.model, local.effort = (drawn or {}).get("model"), (drawn or {}).get("effort")
             call_id = "A%d" % self._serial + ("_" + self.tag if self.tag else "")
             record: Dict[str, Any] = {"id": call_id,
                                       "role": role, "about": about, "shown": shown,
@@ -382,39 +415,38 @@ class Agents:
             if faults:
                 raise ModelError("the reply does not fit the role's format: %s" % "; ".join(faults[:3]))
         except (BackendUnavailable, QuotaExhausted, BudgetExceeded) as exc:
-            with self.lock:
-                self.count -= 1
-                if drawn:
-                    self.mixed[drawn["model"]] -= 1
             raise AgentsUnavailable(str(exc)) from exc
         except ModelError as exc:
             # A reply that was paid for and could not be used is still paid for.
             usage = getattr(exc, "usage", None) or usage or {}
-            self.charge(usage)
-            self.store.append("calls", dict(record, error=str(exc)[:500], seconds=round(time.time() - started, 2),
-                                            cost_usd=usage.get("cost_usd"), model=usage.get("model"),
-                                            tokens={"in": usage.get("input_tokens"), "out": usage.get("output_tokens")}))
+            self._record_call(record, usage, error=str(exc)[:500], seconds=round(time.time() - started, 2))
             raise AgentError("%s call failed: %s" % (role, exc), call_id) from exc
-        self.charge(usage)
         kept = {k: v for k, v in output.items() if k not in ("proposals",)}
         if role == "writer":
             kept["proposals"] = [{k: v for k, v in p.items() if k != "blocks"} for p in output.get("proposals") or []
                                  if isinstance(p, dict)]
-        self.store.append("calls", dict(record, output=kept, seconds=round(usage.get("seconds") or 0.0, 2),
-                                        cost_usd=usage.get("cost_usd"), model=usage.get("model"),
-                                        tokens={"in": usage.get("input_tokens"), "out": usage.get("output_tokens")}))
+        self._record_call(record, usage, output=kept, seconds=round(usage.get("seconds") or 0.0, 2))
         # The whole reply, the code of every proposal included, chosen or not.
         os.makedirs(os.path.join(self.store.dir, "replies"), exist_ok=True)
         write_json(os.path.join(self.store.dir, "replies", record["id"] + ".json"), output)
         output["_call"] = record["id"]
         return output
 
-    def charge(self, usage: Dict[str, Any]) -> None:
-        with self.lock:
+    def _record_call(self, record: Dict[str, Any], usage: Dict[str, Any], **result: Any) -> None:
+        # A reservation becomes a recorded call in one transaction for other callers.
+        with self.lock, call_slots.locked(self.store.dir):
+            self._sync_calls()
             cost = usage.get("cost_usd")
+            self.store.append("calls", dict(record, **result, cost_usd=cost, model=usage.get("model"),
+                                            tokens={"in": usage.get("input_tokens"), "out": usage.get("output_tokens")}))
+            self._recorded += 1
+            self._log_size = self._size()
             if cost is None and self.holder["settings"]["agents"]["backend"] != "stub":
-                self.unpriced += 1   # the backend gave no cost: the dollar cap cannot see this call
+                self.unpriced += 1
             self.dollars += float(cost or 0.0)
+            local = self.holder["local"]
+            call_slots.release(local.slot)
+            local.slot = None
 
 
 def forecast_score(gain: float, probability_better: float) -> float:

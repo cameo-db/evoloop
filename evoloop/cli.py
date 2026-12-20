@@ -375,7 +375,8 @@ def cmd_estimate(args: Any) -> int:
         for line in lines or ["give budget.evaluations in the brief first"]:
             out(line)
         return 0
-    controller = offline(args)
+    # Estimating from the ledger needs neither provider libraries nor credentials.
+    controller = offline(args, agent_backend=object())
     controller.refresh()
     controller.pool.shutdown(wait=False)
     view, settings = controller.view(), controller.settings
@@ -383,35 +384,42 @@ def cmd_estimate(args: Any) -> int:
     left = max(0.0, float(settings["budget"]["evaluations"] or 0) - view.spent(settings))
     rest = estimate.estimate(dict(settings, budget=dict(settings["budget"], evaluations=left)), folder, seen)
     cli_name = form.CLI_NAMES.get(settings["agents"]["backend"])
-    cost = "Dollar cost unavailable" if cli_name else "Spent so far: $%.2f" % controller.agents.dollars
-    calls, pending = controller.agents.count, 0
-    if cli_name and controller.info.get("status") == "running":
+    spent = sum(row["dollars"] for row in seen.values())
+    completed = int(sum(row["calls"] for row in seen.values()))
+    pending = 0
+    if controller.info.get("status") == "running":
         # The ledger records completed calls. Only a fresh, live snapshot can also
         # account for reserved slots, and the ledger may already be ahead of it.
-        calls = int(sum(row["calls"] for row in seen.values()))
         snap = read_json(os.path.join(controller.run_dir, "status.json"))
         updated = snap.get("updated_t") if isinstance(snap, dict) else None
         live = snap.get("agents") if isinstance(snap, dict) else None
         if (finite_number(updated) and 0 <= time.time() - updated <= STALE_STATUS and not snap.get("ended")
                 and isinstance(live, dict) and live.get("backend") == settings["agents"]["backend"]
                 and live.get("cap_calls") == settings["budget"]["model_calls"] and type(live.get("calls")) is int):
-            pending = max(0, live["calls"] - calls)
-            calls += pending
-    progress = " (%d in progress)" % pending if pending else ""
-    out("%s over %d calls%s, %s of %s evaluations." % (cost, calls, progress,
-                                                       format(view.spent(settings), "g"), settings["budget"]["evaluations"]))
+            pending = max(0, live["calls"] - completed)
+    calls = completed + pending
+    if cli_name:
+        cost = "Dollar cost unavailable over %d calls" % calls
+    else:
+        cost = "Spent so far: $%.2f over %d completed call%s" % (spent, completed, "" if completed == 1 else "s")
+        if pending:
+            cost += ", %d total calls" % calls
+    if pending:
+        cost += " (%d in progress)" % pending
+    out("%s, %s of %s evaluations." % (cost, format(view.spent(settings), "g"), settings["budget"]["evaluations"]))
     for role, row in sorted(seen.items()):
         price = "unknown cost" if cli_name else "$%.4f a call" % row["dollars_per_call"]
         out("  %-12s %d calls, %s" % (role, row["calls"], price))
+    cap_calls = settings["budget"]["model_calls"]
+    if cap_calls is not None:
+        out("Remaining %s calls: %d" % (cli_name or "agent", max(0, cap_calls - calls)))
     if cli_name:
-        left_calls = max(0, (settings["budget"]["model_calls"] or 0) - calls)
-        out("Remaining %s calls: %d" % (cli_name, left_calls))
         return 0
     out("For the %s designs still to come:" % format(left, "g"))
     for role, row in rest["roles"].items():
         out("  %-12s %s calls, %s  [%s]" % (role, estimate.span(row["calls"]), estimate.span(row["dollars"], "$", 2), row["from"]))
     if rest["dollars"]:
-        total = [controller.agents.dollars + d for d in rest["dollars"]]
+        total = [spent + d for d in rest["dollars"]]
         cap = settings["budget"]["model_dollars"]
         out("The run as a whole: %s%s." % (estimate.span(total, "$", 2), " against a cap of $%.2f" % float(cap) if cap is not None else ""))
     return 0
@@ -587,11 +595,11 @@ def cmd_run(args: Any) -> int:
     return 0
 
 
-def offline(args: Any) -> Any:
+def offline(args: Any, *, agent_backend: Any = None) -> Any:
     """A controller object for reading a run, with nothing started."""
     from .controller import Controller
     run_dir(args)
-    return Controller(args.dir, args.name)
+    return Controller(args.dir, args.name, agent_backend=agent_backend)
 
 
 STALE_STATUS = 600.0   # seconds without a new status.json before `evoloop status` says the controller is not turning
@@ -765,6 +773,7 @@ def cmd_chat(args: Any) -> int:
 
     def say(text: str) -> None:
         controller.refresh()
+        agents.update(controller.settings)
         store, view, settings = controller.store, controller.view(), controller.settings
         ledger = store.merged_list("ledger")
         talks = store.read("chat")

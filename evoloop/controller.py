@@ -829,6 +829,10 @@ class Controller:
         # before a writer can see the note, even with a single worker.
         if self.settings["strategist"]["mode"] == "act" \
                 and any(kind == "strategist" for kind, _, _ in self.side):
+            # A sole worker would pick up a queued writer as soon as the
+            # meeting returns, before the controller can apply its direction.
+            if int(self.settings["agents"]["max_concurrent_calls"]) == 1:
+                return
             funded -= int(self.settings["strategist"]["horizon"])
         # On a busy cluster nothing more is written while `compute.max_waiting` jobs await their first start.
         # Only queued jobs for the usual GPU type count, including submissions

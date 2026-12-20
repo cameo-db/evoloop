@@ -78,6 +78,43 @@ def test_usage_on_a_failed_turn_is_preserved_even_if_it_mentions_login(service):
     assert "PRIVATE" not in str(record)
 
 
+@pytest.mark.parametrize("fields", [
+    {"api_error_status": 401},
+    {"api_error_status": 402, "total_cost_usd": 0, "usage": {"input_tokens": 0, "output_tokens": 0}},
+    {"api_error_status": 500},
+])
+def test_model_costs_keep_a_failed_turn_charged_without_retry_or_pause(service, fields, caplog):
+    service.client.max_retries = 1
+    service.client.backoff_seconds = 0
+    run = claude_code.subprocess.run
+    run.side_effect = [failure("PRIVATE", modelUsage={"small": {"costUSD": .01}, "large": {"costUSD": .04}},
+                               **fields)]
+    with pytest.raises(AgentError) as error:
+        service.call("analyst", {})
+    record, = service.store.read("calls")
+    assert record["cost_usd"] == service.dollars == .05 and record["model"] == "large"
+    assert run.call_count == service.count == service.client.calls_used == 1
+    assert not service.available() and "PRIVATE" not in str(record) + str(error.value) + caplog.text
+
+
+def test_model_tokens_alone_keep_a_failed_turn_charged(service):
+    models = {"one": {"inputTokens": 3, "cacheCreationInputTokens": 2},
+              "two": {"cacheReadInputTokens": 4, "outputTokens": 1}}
+    claude_code.subprocess.run.side_effect = [failure("quota PRIVATE", modelUsage=models)]
+    with pytest.raises(AgentError):
+        service.call("analyst", {})
+    record, = service.store.read("calls")
+    assert record["tokens"] == {"in": 9, "out": 1} and record["cost_usd"] is None
+    assert service.count == service.unpriced == 1 and not service.available()
+
+
+def test_model_usage_does_not_replace_or_add_to_reported_totals():
+    data = dict(type="result", subtype="success", result="{}", usage={"input_tokens": 3, "output_tokens": 2},
+                total_cost_usd=.05, modelUsage={"one": {"inputTokens": 5, "outputTokens": 4, "costUSD": .06}})
+    _, usage = claude_code.parse_output(json.dumps(data))
+    assert usage == {"input_tokens": 3, "output_tokens": 2, "cost_usd": .05, "model": "one"}
+
+
 def test_transient_retry_then_success_preserves_usage_and_does_not_scan_reply_text(service):
     service.client.max_retries = 1
     service.client.backoff_seconds = 0

@@ -1,5 +1,5 @@
 """Regressions for asynchronous analysis and forecasts. All calls are local fixtures."""
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from unittest.mock import patch
 
 from evoloop import audit, strategist
@@ -189,9 +189,51 @@ class Feedback(Scratch):
             notes = write.call_args.args[-1]["notes"]
             self.assertIn("Try a smaller model.", [n["text"] for n in notes])
 
+    def test_serial_writer_waits_for_a_direction_even_with_spare_evaluations(self):
+        c = self.controller()
+        c.brief["agents"]["max_concurrent_calls"] = 1
+        c.brief["budget"]["evaluations"] = 12
+        c.brief["strategist"] = dict(mode="act", every=4, horizon=3)
+        c.brief["compute"]["max_running"] = 1
+        c.refresh()
+        for i in range(1, 5):
+            c.store.append("runs", row(i, .5))
+        meeting = Future()
+        c.side = [("strategist", meeting, 0)]
+        c.state["met_at"] = 4
+        view = c.view()
+        with patch.object(c.pool, "submit") as write:
+            c.start(view)
+            self.assertIsNone(c.finished(view))
+            meeting.set_result([{"action": "direction", "args": {"text": "Try a smaller model."}}])
+            c.start(view)
+            write.assert_not_called()
+            self.assertIsNone(c.finished(view))
+            c.strategy_turn(view, room=True)
+            c.start(view)
+            write.assert_called_once()
+            self.assertIn("Try a smaller model.", [n["text"] for n in write.call_args.args[-1]["notes"]])
+
+    def test_serial_writer_receives_lessons_written_by_the_preceding_analyst(self):
+        c = self.controller()
+        c.settings["agents"]["max_concurrent_calls"] = 1
+        c.settings["compute"]["max_running"] = 1
+        c.settings["harness"].update(level="standard", analyst_every=2)
+        c.settings["strategist"]["mode"] = "off"
+        view = view_of(row(1, .5, purpose="baseline"), row(2, .6))
+        lesson = dict(statement="Smaller models ran faster.", status="tentative", evidence=["R2"])
+        with ThreadPoolExecutor(max_workers=1) as pool, patch.object(c, "pool", pool), \
+                patch.object(c.agents, "call", side_effect=[{"lessons": [lesson]}, {"proposals": []}]) as call:
+            c.housekeeping(view)
+            c.start(view)
+            c.designing[0][0].result(timeout=5)
+            analyst, writer = call.call_args_list
+            self.assertEqual((analyst.args[0], writer.args[0]), ("analyst", "writer"))
+            self.assertEqual(writer.args[1]["lessons"][0]["statement"], lesson["statement"])
+
     def test_cli_meeting_leaves_spare_capacity_and_releases_slots_on_failure(self):
         c = self.controller()
-        c.settings["agents"].update(backend="antigravity_cli", fallbacks="off")
+        c.settings["agents"].update(backend="antigravity_cli", fallbacks="off", max_concurrent_calls=2)
         c.settings["budget"].update(evaluations=4, model_calls=10)
         c.settings["strategist"].update(mode="act", horizon=2)
         c.store.append("runs", row(1, .5))

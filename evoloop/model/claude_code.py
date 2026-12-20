@@ -73,10 +73,28 @@ def parse_output(stdout: str) -> Tuple[str, Dict[str, Any]]:
             raise ModelError("Claude Code returned an invalid token count.")
     if cost is not None and (not finite_number(cost) or cost < 0):
         raise ModelError("Claude Code returned an invalid cost.")
-    if any(not isinstance(m, dict) or not finite_number(m.get("costUSD") or 0) for m in models.values()):
+    if any(not isinstance(m, dict) for m in models.values()):
         raise ModelError("Claude Code returned invalid model usage.")
+    # A failed turn may leave the top-level totals empty or zero even though
+    # individual models already reported usage. Never add the two sources.
+    costs = {name: m["costUSD"] for name, m in models.items() if m.get("costUSD") is not None}
+    if any(not finite_number(value) or value < 0 for value in costs.values()):
+        raise ModelError("Claude Code returned invalid model usage.")
+    if not cost and costs:
+        cost = sum(costs.values())
+        if not finite_number(cost):
+            raise ModelError("Claude Code returned an invalid cost.")
+    for key, field in (("input_tokens", "inputTokens"), ("output_tokens", "outputTokens"),
+                       ("cache_creation_input_tokens", "cacheCreationInputTokens"),
+                       ("cache_read_input_tokens", "cacheReadInputTokens")):
+        if not usage.get(key):
+            counts = [m[field] for m in models.values() if m.get(field) is not None]
+            if any(type(n) is not int or n < 0 for n in counts):
+                raise ModelError("Claude Code returned an invalid token count.")
+            if counts:
+                usage[key] = sum(counts)
     tokens_in = sum(usage.get(key) or 0 for key in input_keys)
-    main = max(models, key=lambda name: models[name].get("costUSD") or 0) if models else None
+    main = max(models, key=lambda name: costs.get(name, 0)) if models else None
     measured = {"input_tokens": tokens_in, "output_tokens": usage.get("output_tokens"), "cost_usd": cost, "model": main}
     result = str(data.get("result") or "")
     if data.get("is_error") or data.get("subtype") != "success":

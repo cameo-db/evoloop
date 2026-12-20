@@ -139,6 +139,11 @@ An agent turns your words into setting changes and notes, and the command prints
 with the sentence of yours it came from, and anything it could not express under "not covered".
 Nothing is changed. Running the same command again with `--yes` applies exactly what was printed.
 
+The translator and chat agent use the search's call budget. EvoLoop reserves each call before
+contacting a provider, including when a previous controller still has a request in progress.
+Dollar totals update when calls finish, so several concurrent requests can exceed a dollar cap.
+Use a call limit to put a firm bound on the number of requests.
+
 ## Stopping and resuming
 
 ```
