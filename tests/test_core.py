@@ -272,10 +272,10 @@ class BudgetAndRecovery(Scratch):
         c.settings["evaluation"]["recheck_every"] = 1
         c.store.append("runs", row(1, .5, purpose="baseline"))
         with patch.object(c, "refresh"), patch.object(c, "submit") as submit, \
-                patch.object(c, "write", return_value={"refuse": "unexpected dispatch"}):
+                patch.object(c.writers, "write", return_value={"refuse": "unexpected dispatch"}):
             c.turn()
         self.assertEqual(submit.call_count, 1)
-        self.assertEqual(c.designing, [])
+        self.assertFalse(c.writers)
 
     def test_failed_evaluations_count_toward_phase(self):
         c = self.controller()
@@ -342,9 +342,9 @@ class BudgetAndRecovery(Scratch):
         c.settings["budget"]["evaluations"] = 2
         c.code_checked = time.time()
         v = view_of(row(1, .4), dict(row(2, .9, status="stopped_early"), charge=.5))
-        with patch.object(c, "write", return_value={"refuse": "unexpected dispatch"}):
+        with patch.object(c.writers, "write", return_value={"refuse": "unexpected dispatch"}):
             c.start(v)
-        self.assertEqual(c.designing, [])
+        self.assertFalse(c.writers)
         self.assertIn("0.5", c.finished(v))
         self.assertEqual(c.spent(v), 1.5)
 
@@ -353,9 +353,9 @@ class BudgetAndRecovery(Scratch):
         c.settings["budget"]["evaluations"] = 2
         c.code_checked = time.time()
         v = view_of(*(dict(row(i, .4, status="stopped_early"), charge=.5) for i in (1, 2)))
-        with patch.object(c, "write", return_value={"refuse": "test fixture"}):
+        with patch.object(c.writers, "write", return_value={"refuse": "test fixture"}):
             c.start(v)
-        self.assertEqual(len(c.designing), 1)
+        self.assertEqual(len(c.writers), 1)
         self.assertIsNone(c.finished(v))
 
     def test_no_dispatch_after_deadline(self):

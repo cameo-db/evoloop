@@ -1,5 +1,6 @@
 """Only trusted refusal summaries reach the next writer."""
 from concurrent.futures import Future
+from unittest.mock import patch
 import json
 
 from evoloop.design import PROPOSAL_FEEDBACK_LIMIT
@@ -11,7 +12,8 @@ def collect(c, *sources, **updates):
                    call="A1", proposals=[dict(name="PRIVATE proposal name", blocks={"model": f}) for f in sources])
     future = Future()
     future.set_result(dict(request, **updates))
-    c.designing.append((future, "new", {}))
+    with patch.object(c.pool, "submit", return_value=future):
+        c.writers.start(c.pool, c.view(), c.settings, 1)
     return c.collect(c.view())
 
 

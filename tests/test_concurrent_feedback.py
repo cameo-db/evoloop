@@ -262,7 +262,7 @@ class Feedback(Scratch):
                 patch.object(c.agents, "call", side_effect=[{"lessons": [lesson]}, {"proposals": []}]) as call:
             c.housekeeping(view)
             c.start(view)
-            c.designing[0][0].result(timeout=5)
+            c.writers.active[0].future.result(timeout=5)
             analyst, writer = call.call_args_list
             self.assertEqual((analyst.args[0], writer.args[0]), ("analyst", "writer"))
             self.assertEqual(writer.args[1]["lessons"][0]["statement"], lesson["statement"])

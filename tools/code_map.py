@@ -8,7 +8,7 @@ import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "evoloop")
 REPO = "https://github.com/cameo-db/evoloop/blob/main/evoloop"
-ORDER = ["cli", "controller", "schedule", "strategies", "design", "agents", "space", "jobs", "store", "form", "skill",
+ORDER = ["cli", "controller", "writers", "schedule", "strategies", "design", "agents", "space", "jobs", "store", "form", "skill",
          "interview", "formpage", "estimate", "strategist", "approaches", "tpe", "audit", "report", "study", "site", "menu", "model"]
 
 

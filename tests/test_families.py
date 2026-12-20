@@ -97,11 +97,11 @@ def test_new_families_are_written_in_turn_only_while_training_is_slow_next_to_wr
     took = sorted(r["ended"] - r["running_since"] for r in view.runs.values() if r["performance"].get("status") in SCORED)
     assert took and controller.state["write_seconds"]
     controller.state["write_seconds"] = [took[len(took) // 2] / 100.0]          # a run takes a hundred writer calls
-    assert controller.one_new_at_a_time(view)
+    assert controller.writers.one_new_at_a_time(view)
     controller.state["write_seconds"] = [took[len(took) // 2]]                  # a run takes as long as one writer call
-    assert not controller.one_new_at_a_time(view)
+    assert not controller.writers.one_new_at_a_time(view)
     controller.state["write_seconds"] = []                                      # nothing measured yet: in turn
-    assert controller.one_new_at_a_time(view)
+    assert controller.writers.one_new_at_a_time(view)
 
 
 def test_labels_for_one_family_can_be_merged(tmp_path):

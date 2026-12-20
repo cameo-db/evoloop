@@ -13,17 +13,17 @@ import concurrent.futures
 import json
 import math
 import os
-import random
 import shutil
 import signal
 import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import approaches, audit, form, jobs, report, schedule, site, skill, space, strategies, strategist, study
-from .agents import AgentError, Agents, AgentsUnavailable
+from . import approaches, audit, form, jobs, report, site, skill, space, strategist, study
+from .agents import Agents, AgentsUnavailable
 from .design import Designer
 from .store import ENDED, SCORED, Store, View, cached_score, evaluation_count, finite_number, read_json, write_json
+from .writers import WriterQueue
 
 REPLACEMENTS = 2      # how often the design of one waiting job may be replaced
 STOP_GRACE = 300.0    # seconds a run told to stop is given at the least
@@ -58,9 +58,7 @@ class Controller:
         self.designer = Designer(self.folder, self.run_dir, self.store, self.agents, seed=int(self.settings["evaluation"]["seed"]))
         self.backend = backend or jobs.make(self.settings)
         self.poll_seconds = poll if poll is not None else (20.0 if self.backend.name == "slurm" else 1.0)
-        self.rng = random.Random(1000 + int(self.settings["evaluation"]["seed"]))
         self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=int(self.settings["agents"]["max_concurrent_calls"]))
-        self.designing: List[Tuple[concurrent.futures.Future, str, Dict[str, Any]]] = []
         self.side: List[Tuple[str, concurrent.futures.Future, int]] = []
         self.pending: List[Dict[str, Any]] = []
         self.refused = 0
@@ -78,7 +76,8 @@ class Controller:
         self.state = read_json(os.path.join(self.run_dir, "controller.json"), {}) or {}
         for key in ("analysed", "rechecked", "noise_queued", "period", "met_at", "governed_at"):
             self.state.setdefault(key, 0)
-        for key in ("reviewed", "seats", "forced"):
+        self.writers = WriterQueue(self.designer, self.state, int(self.settings["evaluation"]["seed"]))
+        for key in ("reviewed", "seats"):
             self.state.setdefault(key, [])
         self.state.setdefault("screen", {})
         self.state.setdefault("noise_measured", False)
@@ -634,7 +633,7 @@ class Controller:
 
     def _unreserved(self, view: View) -> int:
         """Evaluations still available to new designs, including advice about future slots."""
-        return max(0, self.funded_slots(view) - len(view.in_flight()) - len(self.designing))
+        return max(0, self.funded_slots(view) - len(view.in_flight()) - len(self.writers))
 
     def unscored_streak(self, view: View) -> int:
         """Count consecutive broken designs, ignoring rejections for a limit."""
@@ -696,8 +695,8 @@ class Controller:
             raise ValueError("an order needs a mode (%s), a kind that goes with it if any, and a count from 1 to 50" % ", ".join(form.MODES))
         entry = self.ledger({"kind": "force", "mode": mode, "move": kind, "count": count, "instruction": request.get("instruction"),
                              "by": who, "reason": why, "status": "applied"})
-        self.state["forced"].insert(0, {"mode": mode, "kind": kind, "left": count, "decision": entry["id"], "by_person": True,
-                                        "instruction": request.get("instruction")})
+        self.writers.order({"mode": mode, "kind": kind, "left": count, "decision": entry["id"], "by_person": True,
+                            "instruction": request.get("instruction")})
         self._save_state()
 
     def _import_candidate(self, label: str, proposal: Dict[str, Any], origin: Dict[str, Any]):
@@ -805,7 +804,7 @@ class Controller:
         # A run that is recorded but not yet submitted holds no slot: it is what the free slots are for.
         started = [r for r in in_flight if r.get("job")]
         funded = self.funded_slots(view)
-        free = self.capacity() - len(started) - len(self.designing)
+        free = self.capacity() - len(started) - len(self.writers)
         if self.draining or self.blocked or self.unmeasured or self.passed(view) or self.stop_now:
             return
         # Imports, refits and jobs saved on interruption take priority over new designs.
@@ -813,7 +812,7 @@ class Controller:
         free -= len(submitted)
         if free <= 0 or self.pending or self.blocked:
             return
-        slots = min(free, self._writer_slots(funded - len(in_flight) - len(self.designing)))
+        slots = min(free, self._writer_slots(funded - len(in_flight) - len(self.writers)))
         if slots <= 0 or self.refused >= STALL or self.unscored_streak(view) >= STALL:
             return
         if any(r.get("purpose") == "reference" for r in in_flight) and not view.scored():
@@ -827,10 +826,7 @@ class Controller:
             waiting = sum(jobs.gpu_type_for(r, compute) == usual for r in queued + submitted)
         if waiting >= int(compute["max_waiting"]):
             return
-        strategy = strategies.make(self.settings)
-        for _ in range(slots):
-            if self.agents.available() or not self._start_writer(view, strategy):
-                break
+        self.writers.start(self.pool, view, self.settings, slots)
 
     def _submit_pending(self, view: View, slots: int) -> List[Dict[str, Any]]:
         """A retry keeps its paid slot. Final fits precede ordinary saved designs after a budget cut."""
@@ -854,104 +850,9 @@ class Controller:
             return 0  # A queued writer would start before the controller can apply the advice.
         return slots - int(strategy["horizon"])
 
-    def _forced_order(self, view: View, planned: List[str], settings: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        forced = self.state["forced"]
-        for order in forced[:]:
-            # Reserve in-flight slots without consuming the order until the writer returns.
-            left = order["left"] - sum(m.get("order") is order for _, _, m in self.designing)
-            if left <= 0:
-                continue
-            if schedule.available(view, settings).get(order["mode"]):
-                break
-            order["left"] -= left  # Only the unreserved slots are being given up.
-            if not order["left"]:
-                forced.remove(order)
-            message = "%d slot(s) of mode %s could not be filled" % (left, order["mode"])
-            self.store.append("ledger", {"id": order.get("decision"), "force_given_up": message})
-        else:
-            return None
-        if order["mode"] not in ("new", "novel") and not order.get("by_person"):
-            # Strategist orders wait while exploration is below its floor.
-            recent = [r["history"].get("mode") for r in view.search_runs()][-19:] + planned
-            fresh = sum(m in ("new", "novel") for m in recent)
-            if len(recent) >= 9 and fresh / (len(recent) + 1) < float(settings["strategist"]["min_new_share"]):
-                return None
-        return order
-
-    def _start_writer(self, view: View, strategy: Any) -> bool:
-        """Tell the strategy about outstanding requests so writers can choose different parents."""
-        planned = [mode for _, mode, _ in self.designing]
-        settings = dict(self.settings, _designing=[making for _, _, making in self.designing])
-        order = self._forced_order(view, planned, settings)
-        mode = order["mode"] if order else schedule.next_mode(view, settings, planned)
-        if mode in ("new", "novel") and any(m in ("new", "novel") for m in planned) and self.one_new_at_a_time(view):
-            return False
-        options = None
-        if not order and settings["harness"]["coordinator"] == "agent" and not strategist.reserve_reached(self.agents, settings):
-            can, want = schedule.available(view, settings), schedule.shares(view, settings)
-            modes = [m for m in form.MODES if can[m] and want[m] > 0] or [mode]
-            options = [strategy.choose(view, m, settings, self.rng) for m in modes]
-            for option, m in zip(options, modes):
-                option["share_owed"] = round(want.get(m, 0.0), 3)
-            request = options[modes.index(mode)] if mode in modes else options[0]
-        else:
-            if order:
-                settings["_forced"] = True
-            request = strategy.choose(view, mode, settings, self.rng)
-        if order:
-            request.update(forced_by=order.get("decision"), force_kind=order.get("kind"), instruction=order.get("instruction"))
-        future = self.pool.submit(self.write, request, options, view, settings)
-        making = {k: request.get(k) for k in ("mode", "lineage", "parents", "island", "purpose", "migrant")}
-        if order:
-            making["order"] = order
-        self.designing.append((future, request["mode"], making))
-        return True
-
-    def one_new_at_a_time(self, view: View) -> bool:
-        """Serialize new families so they see each other until fits take less than ten writer calls."""
-        took = sorted(float(r["ended"]) - float(r["running_since"]) for r in view.runs.values()
-                      if r["performance"].get("status") in SCORED and r.get("ended") and r.get("running_since"))
-        wrote = sorted(self.state.get("write_seconds") or [])
-        return not took or not wrote or took[len(took) // 2] >= 10.0 * wrote[len(wrote) // 2]
-
-    def write(self, request: Dict[str, Any], options: Any, view: View, settings: Dict[str, Any]) -> Dict[str, Any]:
-        """In a worker: the coordinator's choice when there is one, then the design."""
-        request["_began"] = time.time()
-        if options and len(options) > 1:
-            shadow = options.index(request)
-            try:
-                reply = self.agents.call("coordinator", {
-                    "objective": settings["objective"], "budget_used": round(schedule.fraction_used(view, settings), 3),
-                    "options": [{"index": i, "mode": o["mode"], "parents": o.get("parents"), "why": o.get("why"),
-                                 "share_owed": o.get("share_owed")} for i, o in enumerate(options)],
-                    "code_would_choose": shadow, "returns_so_far": schedule.credit(
-                        view, float(settings["schedule"]["founder_credit"])),
-                    "leaderboard": [self.designer.summary(view, c["id"]) for c in view.scored()[:8]]}, about="next slot")
-                choice = reply.get("choice")
-                if isinstance(choice, int) and 0 <= choice < len(options):
-                    request = options[choice]
-                    request["coordinator"] = {"call": reply.get("_call"), "chose": choice, "code_would_choose": shadow}
-            except AgentError:
-                pass   # the schedule's choice stands
-        return self.designer.propose(self.designer.prepare(request, view, settings))
-
-    def collect(self, view: View) -> View:
-        still = []
-        for future, mode, making in self.designing:
-            if not future.done():
-                still.append((future, mode, making))
-                continue
-            try:
-                request = future.result()
-            except Exception as exc:   # a fault in the loop's own code: recorded, never silent
-                request = {"mode": mode, "move": None, "refuse": "the designer raised %s: %s" % (type(exc).__name__, exc)}
-            order = making.get("order")
-            if order and not request.get("agents_unavailable") and order in self.state["forced"]:
-                order["left"] -= 1
-                if order["left"] == 0:
-                    self.state["forced"].remove(order)
-            if request.get("_began"):      # how long a design takes to write, for `one_new_at_a_time`
-                self.state["write_seconds"] = (self.state.get("write_seconds") or [])[-19:] + [round(time.time() - request["_began"], 2)]
+    def collect(self, view: View, *, interrupt: bool = False) -> View:
+        """Commit replies one at a time so each design sees the preceding results."""
+        for request in self.writers.completed(interrupt=interrupt):
             try:
                 run, why = self.designer.commit(request, view, self.settings)
             except Exception as exc:   # a reply of an unexpected shape must not end the run
@@ -962,7 +863,7 @@ class Controller:
                 else:
                     self.refused += 1
                     history = {"lineage": None, "mode": request.get("mode"), "move": request.get("move"),
-                               "call": request.get("call")}
+                               "call": request.get("call"), "forced_by": request.get("forced_by")}
                     if request.get("_proposal_feedback"):
                         history["proposal_feedback"] = request["_proposal_feedback"]
                     self.store.append("runs", {
@@ -974,10 +875,8 @@ class Controller:
                 if request.get("coordinator"):
                     run["history"]["coordinator"] = request["coordinator"]
                 self.store.append("runs", run)
-                # All submissions go through start(), including after a budget change or stop.
-                self.pending.append(run)
+                self.pending.append(run)  # Only start() can submit a job, including on resume.
             view = self.view()
-        self.designing = still
         return view
 
     # --- housekeeping ----------------------------------------------------------------------------
@@ -1208,12 +1107,8 @@ class Controller:
                 self.take_decisions(decisions)
             view = self.view()
         scored = strategist.designs_ever(view)
-        theirs = [o for o in self.state["forced"] if not o.get("by_person")]
-        if s["mode"] == "off" and theirs:
-            # Deactivating the strategist preserves the person's orders.
-            for order in theirs:
-                self.store.append("ledger", {"id": order.get("decision"), "force_given_up": "the strategist was switched off"})
-            self.state["forced"] = [o for o in self.state["forced"] if o.get("by_person")]
+        if s["mode"] == "off":
+            self.writers.drop_strategy_orders()
         for entry in self.store.merged_list("ledger"):
             if entry.get("kind") != "decision":
                 continue
@@ -1297,7 +1192,7 @@ class Controller:
         return self.ledger(entry)
 
     def _check_decision(self, decision: Dict[str, Any], view: View, *, approving: bool = False):
-        settings = dict(self.settings, _forced_queued=sum(int(o.get("left") or 0) for o in self.state["forced"]))
+        settings = dict(self.settings, _forced_queued=self.writers.ordered_slots())
         return strategist.work_out(decision, view, settings, self.store.merged_list("ledger"), self.anchor(), approving=approving)
 
     def decide(self, decision: Dict[str, Any]) -> None:
@@ -1316,7 +1211,7 @@ class Controller:
                          "decision": decision_id, "status": "applied", "approved": approved})
             self.refresh()
         if effects.get("force"):
-            self.state["forced"].append(dict(effects["force"], decision=decision_id))
+            self.writers.order(dict(effects["force"], decision=decision_id))
             self._save_state()   # an order is not lost to a crash
         if effects.get("lineage"):
             self.ledger(dict(effects["lineage"], kind="lineage", by=strategist.BY, decision=decision_id, status="applied"))
@@ -1390,7 +1285,7 @@ class Controller:
         # A saved but unstarted job may be resumed if the budget is extended.
         waiting = (self.pending and not (self.draining or self.blocked or self.unmeasured or self.code_changed
                                         or not funded or self.passed(view)))
-        idle = not started and not self.designing and not waiting
+        idle = not started and not self.writers and not waiting
         if self.stop_now:
             return "interrupted"
         hours = self.settings["budget"].get("wall_clock_hours")
@@ -1503,12 +1398,8 @@ class Controller:
                         reason = "interrupted"
                         break
                     time.sleep(self.poll_seconds)
-            if reason == "interrupted" and self.designing:
-                # Cancel queued writers before they spend a call. Let active requests finish under
-                # their provider timeouts and save their designs without submitting any jobs.
-                self.designing = [item for item in self.designing if not item[0].cancel()]
-                concurrent.futures.wait([future for future, _, _ in self.designing])
-                self.collect(self.view())
+            if reason == "interrupted" and self.writers:
+                self.collect(self.view(), interrupt=True)
         finally:
             timeout = 5 if reason == "interrupted" else 600
             for kind, future, before in self.side:

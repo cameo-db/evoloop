@@ -63,7 +63,7 @@ class SearchFeedback(Scratch):
         c.order(dict(mode="new", instruction="Keep the intercept."), "Ada", "test")
         with patch.object(c.agents.client.backend, "call", side_effect=QuotaExhausted("offline")):
             c.start(c.view())
-            c.designing[0][0].result(timeout=5)
+            c.writers.active[0].future.result(timeout=5)
             c.collect(c.view())
         self.assertEqual(c.agents.count, 0)
         c._save_state()
@@ -79,13 +79,15 @@ class SearchFeedback(Scratch):
         c.order(dict(mode="new", count=2), "Ada", "test")
         first, second, third = Future(), Future(), Future()
         c.settings["compute"].update(gpus=3, max_running=3)
-        with patch.object(c, "one_new_at_a_time", return_value=False), \
+        with patch.object(c.writers, "one_new_at_a_time", return_value=False), \
                 patch.object(c.pool, "submit", side_effect=[first, second, third]) as write:
             c.start(c.view())
             self.assertEqual([call.args[1]["forced_by"] for call in write.call_args_list], ["S1", "S1", "S0"])
         second.set_result(dict(refuse="charged failure", call="A1"))
         third.set_result(dict(refuse="no quota", agents_unavailable=True))
         c.collect(c.view())
+        refused, = c.store.read("runs")
+        self.assertEqual((refused["history"]["call"], refused["history"]["forced_by"]), ("A1", "S1"))
         c.order(dict(mode="new"), "Ada", "newer order")
         first.set_result(dict(refuse="no quota", agents_unavailable=True))
         c.collect(c.view())
@@ -162,7 +164,8 @@ class SearchFeedback(Scratch):
         c.settings["budget"]["evaluations"] = 100
         v = view_of(row(1, .5, purpose="baseline"), *(row(i, .5) for i in range(2, 96)),
                     row(96, None, status="running"))
-        c.designing.append((Mock(), "local", {}))
+        with patch.object(c.pool, "submit", return_value=Future()):
+            c.writers.start(c.pool, v, c.settings, 1)
         with patch.object(c.pool, "submit") as submit:
             c.strategy_turn(v, room=True)
             submit.assert_not_called()

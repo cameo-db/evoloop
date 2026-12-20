@@ -267,7 +267,9 @@ Talks with the agent that runs the search. Needs `harness.conductor: agent`.
 
 `evoloop force DIR --name N --mode MODE [--kind KIND] [--count 3] [--instruction "..."] --by NAME`
 
-Orders the next few moves yourself, ahead of the schedule.
+Orders the next few moves yourself, ahead of the schedule. A queued writer that is cancelled or a
+call refused before it is charged leaves the slot available. A failed, charged attempt uses the slot.
+Its run record keeps the order ID in `history.forced_by` even when no design reaches evaluation.
 
 ```
 evoloop force mysearch --name r1 --mode cross --kind hybrid --count 2 --by "Your Name"

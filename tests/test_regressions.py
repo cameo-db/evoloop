@@ -40,7 +40,7 @@ def test_one_slot_and_a_trained_baseline(tmp_path):
 def test_a_restart_with_every_slot_in_flight(tmp_path):
     folder = search(tmp_path, budget__evaluations=8, evaluation__allowance=2500, compute__gpus=2, audit__reviews="none")
     first = Controller(folder, "t", poll=0.1)
-    drive(first, lambda v: sum(1 for r in v.in_flight() if r.get("job")) == 2 and not first.designing)
+    drive(first, lambda v: sum(1 for r in v.in_flight() if r.get("job")) == 2 and not first.writers)
     first.backend.shutdown()
     first.pool.shutdown(wait=False)
     second = Controller(folder, "t", poll=0.2)

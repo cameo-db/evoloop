@@ -4,6 +4,7 @@ import json
 import os
 import time
 from threading import Event
+from unittest.mock import patch
 
 from evoloop import controller as controller_module
 from evoloop.cli import main
@@ -40,7 +41,7 @@ def test_resumed_run_no_longer_reports_the_previous_stop(tmp_path, capsys, monke
 
 
 def test_interruption_saves_the_active_writer_and_cancels_the_queue(tmp_path, monkeypatch):
-    folder = search(tmp_path, baseline__mode="skip", budget__evaluations=1, budget__model_calls=1,
+    folder = search(tmp_path, baseline__mode="skip", budget__evaluations=1, budget__model_calls=2,
                     agents__max_concurrent_calls=1, harness__level="minimal", audit__reviews="none",
                     strategist__mode="off", evaluation__repeats="none", evaluation__allowance=20)
     c = Controller(folder, "t")
@@ -55,16 +56,18 @@ def test_interruption_saves_the_active_writer_and_cancels_the_queue(tmp_path, mo
     def interrupt():
         turn()
         assert started.wait(5)
-        queued = c.pool.submit(lambda: None)
-        queued.add_done_callback(lambda _: release.set())
-        c.designing.append((queued, "new", {}))
+        c.order({"mode": "new", "instruction": "Keep the intercept."}, "Ada", "test")
+        with patch.object(c.writers, "one_new_at_a_time", return_value=False):
+            c.writers.start(c.pool, c.view(), c.settings, 1)
+        assert len(c.writers) == 2
+        c.writers.active[1].future.add_done_callback(lambda _: release.set())
         return "interrupted"
 
     monkeypatch.setattr(c.agents.client.backend, "call", writer)
     monkeypatch.setattr(c, "turn", interrupt)
     try:
         assert c.run() == "interrupted"
-        assert release.is_set() and not c.designing
+        assert release.is_set() and not c.writers
     finally:
         release.set()
         c.pool.shutdown()
@@ -72,6 +75,8 @@ def test_interruption_saves_the_active_writer_and_cancels_the_queue(tmp_path, mo
     assert saved["performance"]["status"] == "designed" and not saved.get("job")
     assert saved["history"]["call"] == "A1"
     resumed = Controller(folder, "t", poll=.02)
+    assert resumed.writers.ordered_slots() == 1
+    assert resumed.state["forced"][0]["instruction"] == "Keep the intercept."
     assert "budget" in resumed.run(max_seconds=15)
     assert len(resumed.store.read("calls")) == 1 and len(resumed.view().scored()) == 1
 

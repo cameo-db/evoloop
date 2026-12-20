@@ -106,7 +106,7 @@ def snapshot(controller: Any, view: View, reason: Optional[str] = None) -> Dict[
                    "fraction": round(schedule.fraction_used(view, settings), 3)},
         "best": {"candidate": best["id"], "score": view.display(best["value"]), "family": best["family"]} if best else None,
         **({"warm_start": warm} if warm else {}),
-        "runs": counts, "designing": len(controller.designing), "period": view.period,
+        "runs": counts, "designing": len(controller.writers), "period": view.period,
         "strategy": {"mechanism": settings["strategy"]["mechanism"], "islands": settings["strategy"]["islands"],
                      "harness": settings["harness"]["level"], "coordinator": settings["harness"]["coordinator"],
                      "run_type": settings["run"]["type"], "space": settings["space"]["preset"]},
