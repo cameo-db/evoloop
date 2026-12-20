@@ -49,9 +49,14 @@ its lineage's protected trial. With a budget of 100, a trained baseline and five
 leave 94 full evaluations. Rechecks of the same design do not count as additional trial attempts.
 The writer uses `variation.proposals_per_slot` during protected trials too.
 
-If your controller sets `designer.proposal_check`, EvoLoop checks imports before it queues them.
-The baseline and deliberate refits bypass this check. A source checkout includes an optional
-ABC example in `examples/abc/` for comparing predictions with those from earlier runs.
+You can give `controller.designer.proposal_check` a callable that accepts `(blocks, view)`.
+Return `None` to accept a design or a reason string to refuse it. EvoLoop applies the same check
+to imports and writer proposals before queuing them. The baseline and deliberate refits bypass it.
+
+A check can optionally implement `refusal_feedback(blocks, reason)` to share a safe summary with
+later writers. Return `None` to omit feedback or a dictionary with `blocks` and `reason`. The check
+receives its own summaries again when EvoLoop prepares a writer request, so it should accept its
+sanitized output and discard malformed entries. Keep private diagnostics out of these summaries.
 
 ## Trained weights
 

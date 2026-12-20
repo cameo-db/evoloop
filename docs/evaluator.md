@@ -214,12 +214,12 @@ objective:
   metric: pearson_r
 evaluation:
   metrics:
-    pearson_r: Pearson correlation between predicted and measured signal, per peak, averaged
+    pearson_r: Pearson correlation between predicted and measured readings, averaged across sensors
     count_r2: R squared of predicted against measured log counts
   test_metrics:
-    test_pearson_r: pearson_r on the held-out chromosomes
-    test_count_r2: count_r2 on the held-out chromosomes
-    other_cell_line_r: {definition: pearson_r on HepG2 peaks, dataset: HepG2 ATAC-seq}
+    test_pearson_r: pearson_r on the held-out sites
+    test_count_r2: count_r2 on the held-out sites
+    other_site_r: {definition: pearson_r on a separate sensor network, dataset: External sensors}
 ```
 
 The names under `metrics` are the ones the evaluator writes under `diagnostics`. The agents see them.

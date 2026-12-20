@@ -20,7 +20,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import approaches, jobs, space, tpe
-from .agents import AgentError, Agents
+from .agents import AgentError, Agents, forecast_score
 from .schedule import phase_at, fraction_used
 from .store import ENDED, Store, View, cached_score, finite_number, order, read_json, write_json
 
@@ -524,7 +524,8 @@ class Designer:
             # The choice among several proposals: the forecast, plus up to three noise floors for a design
             # far from everything tried, scaled by the novelty dial (doubled in a novel slot).
             weight = novelty * (2.0 if request["mode"] == "novel" else 1.0)
-            worth = (forecast["gain"] * forecast["probability_better"] if forecast else 0.0) + 3.0 * weight * distance
+            predicted = forecast_score(**forecast) if forecast else 0.0
+            worth = predicted + 3.0 * weight * distance
             judged.append((worth, proposal, blocks, forecast, distance))
         if not judged:
             if feedback:

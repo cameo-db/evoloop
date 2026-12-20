@@ -81,13 +81,13 @@ def build(controller: Any, view: View) -> Dict[str, Any]:
     local = [r for r in view.runs.values() if not cached_score(r)]
     environment = next((r["captured"]["environment"] for r in local
                         if isinstance(r.get("captured"), dict) and r["captured"].get("environment")), NOT)
-    ledger = store.merged_list("ledger")
-    steered = [e for e in ledger if e.get("kind") in ("set", "note") and e.get("status") in ("applied", "active")
-               and e.get("at_evaluations", 0) > 0]
-    method = "evoloop: %s strategy%s, %s harness, run type %s, search space %s. %d steering entries during the run%s." % (
+    # Count original entries once. Merging the ledger would hide notes withdrawn later.
+    steered = {e["id"] for e in store.read("ledger") if e.get("id") is not None and e.get("at_evaluations", 0) > 0
+               and (e.get("kind"), e.get("status")) in (("set", "applied"), ("note", "active"))}
+    method = "evoloop: %s strategy%s, %s harness, run type %s, search space %s. %d steering %s during the run%s." % (
         s["strategy"]["mechanism"], " on %d islands" % s["strategy"]["islands"] if int(s["strategy"]["islands"]) > 1 else "",
         s["harness"]["level"], s["run"]["type"], s["space"]["preset"], len(steered),
-        " (a steered run: see ledger.jsonl)" if steered else "")
+        "entry" if len(steered) == 1 else "entries", " (a steered run: see ledger.jsonl)" if steered else "")
     warm = warm_start(view)
     if warm:
         method += " " + warm_summary(warm)

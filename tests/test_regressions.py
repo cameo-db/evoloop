@@ -165,7 +165,7 @@ def test_a_request_that_cannot_be_carried_out_is_refused_on_the_record(tmp_path)
     controller = Controller(folder, "t", poll=0.2)
     controller.begin()
     ask(folder, "t", {"kind": "stop", "run": "R1", "by": "Ada"})        # recorded, never submitted: withdrawn
-    ask(folder, "t", {"kind": "set", "changes": {"evaluation.seed": "abc", "evaluation.screen_keep": 0}, "by": "Ada"})
+    ask(folder, "t", {"kind": "set", "changes": {"evaluation.seed": "not-an-integer", "evaluation.screen_keep": 0}, "by": "Ada"})
     ask(folder, "t", {"kind": "withdraw", "id": "S99", "by": "Ada"})
     ask(folder, "t", {"kind": "dance", "by": "Ada"})
     controller.turn()

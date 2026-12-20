@@ -95,9 +95,9 @@ have none and must be answered.
 | Where do the training jobs run? | Slurm if the machine has it, with the partition and QoS of your site file |
 | Should each design be its own job, or should one job hold all the GPUs? | one job per design, submitted as GPUs come free: [Getting GPUs](servers.md#getting-gpus) |
 | What time limit should each job ask for? | the limit of your site file, else two days; a short limit starts sooner once the evaluator resumes |
-| How are the agents called? | Claude Code or the API, whichever is set up here |
+| How are the agents called? | Claude Code or the Anthropic API when detected, otherwise the offline stub. You can also select [Codex CLI](models.md#codex-cli). |
 | Which model should the agents run on, and how hard should it reason? | [Models and prices](models.md) |
-| What is the most the agents may cost? | the upper end of the cost estimate |
+| How is agent usage limited? | a dollar cap for Claude or a required call cap for Codex CLI |
 | When should the agents be reviewed? | halfway and at the end: [Audit the agents](auditing.md) |
 
 The suggestions are starting points for someone who says nothing. Replace them where you know the
@@ -127,12 +127,12 @@ The plan opens with what the search will actually do. For example:
 At a glance
   Optimizing:      explore_then_exploit, skill model-performance
   Score:           pearson_r, higher is better; also tracked: count_r2
-  Test evals:      test_pearson_r, test_count_r2, other_cell_line_r (run on every design, kept from the agents)
+  Test evals:      other_site_r, test_count_r2, test_pearson_r (run on every design, kept from the agents)
   Designs:         written by an agent; settings moves by an agent
   Agents:          writer (about 109 calls), analyst (about 13 calls), strategist (about 10 calls)
   Model:           claude-opus-5-5, effort medium
   Selection:       lineage
-  Data:            K562 ATAC-seq; split: chromosomes 8 and 9 held out for test, 10 for validation
+  Data:            Sensor readings, split by site with sites 8 and 9 for test and 10 for validation
   Runs on:         Slurm, one job per design, submitted as GPUs come free, partition gpu, 8 at once, 4:00:00 per job (site file: our-cluster)
   Early stopping:  new designs screened at 50%, the best 50% go on
   Budget:          100 evaluations of 30 epochs; agents capped at $40

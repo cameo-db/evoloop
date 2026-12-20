@@ -3,9 +3,9 @@ from evoloop import audit
 from test_core import Scratch, row, view_of
 
 
-def forecast(i, score, stated=1., **ref):
+def forecast(i, score, stated=1., probability=.7, **ref):
     result = row(i, score)
-    result["history"].update(forecast={"gain": stated, "probability_better": .7},
+    result["history"].update(forecast={"gain": stated, "probability_better": probability},
                              forecast_reference={"candidate": "C1", "score": .5, **ref})
     return result
 
@@ -40,3 +40,31 @@ class WriterScorecard(Scratch):
         view = view_of(*(forecast(i, .5 + .000001 * i, stated=i) for i in range(2, 7)))
         card = audit.scorecard(self.store, view)["writer"]
         self.assertEqual(card["rank_correlation"], 1.)
+
+    def test_negative_forecasts_rank_higher_as_the_chance_of_improvement_rises(self):
+        view = view_of(*(forecast(i, .4 + .01 * i, stated=-2., probability=i / 10) for i in range(1, 6)))
+        card = audit.scorecard(self.store, view)["writer"]
+        self.assertEqual(card["rank_correlation"], 1.)
+        self.assertEqual(card["mean_stated_gain"], -2.)
+
+
+class ProposalRanking(Scratch):
+    def test_a_better_forecast_wins_at_equal_novelty(self):
+        c = self.controller()
+        c.settings["schedule"]["novelty"] = 0.
+        for gain, chance, better_gain, better_chance, worth in (
+            (-2., .1, -2., .4, -1.8),    # same loss, better chance
+            (-4., .05, -1., .3, -3.8),   # smaller loss and better chance
+            (2., .1, 2., .4, .2),         # positive forecasts retain their weight
+        ):
+            with self.subTest(gain=gain, chance=chance):
+                proposals = [dict(name=name, blocks={"compute": code},
+                                  expected_gain={"gain": g, "probability_better": p})
+                             for name, code, g, p in (("first", "x=2", gain, chance),
+                                                      ("second", "x=3", better_gain, better_chance))]
+                request = dict(mode="new", move="new_approach", source={}, allowed={"compute": "structure"},
+                               proposals=proposals)
+                run, reason = c.designer.commit(request, c.view(), c.settings)
+                self.assertEqual(reason, "")
+                self.assertEqual(c.designer.blocks(run["candidate"]), {"compute": "x=3"})
+                self.assertEqual(run["history"]["not_chosen"], [{"name": "first", "worth": worth}])

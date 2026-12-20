@@ -103,6 +103,7 @@ course for and what stands in the way of the next:
 - the environment, inference speed, or the recipe's loss and stopping rule not reported by the adapter
   (`captured`, `inference_speed` in `result.json`): Silver rather than Gold.
 
-Steering, modes and agent spend have no field in the format. They stay in the ledger beside the file,
-and `experiment.search.method` says how many steering entries the run had.
+The ledger records individual steering decisions. After the first completed evaluation,
+`experiment.search.method` counts each applied setting change and each accepted note once.
+Withdrawing a note later removes it from future prompts and preserves it in that count.
 

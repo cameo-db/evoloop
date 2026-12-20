@@ -23,7 +23,7 @@ Every report includes figures worked out from those records:
 | For | The report shows |
 |---|---|
 | each role | calls, dollars, seconds, failed calls |
-| the writer's forecasts | how often the direction was right; the mean gain forecast against the mean gain observed; the rank correlation between the two |
+| the writer's forecasts | direction accuracy, mean predicted and observed gains, and rank correlation of the [forecast score](moves.md#multiple-proposals-per-slot) before the novelty bonus with observed gain |
 | each kind of move | how many were made, how many failed, how often one raised the best score |
 | new designs, crossover, local moves | how much of the rise in the best score each is credited with |
 | the coordinator, if an agent chooses each move | how often it departed from what the schedule alone would have chosen |

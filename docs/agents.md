@@ -83,8 +83,9 @@ can change the model for all roles (`agents.default_model`) or for one (`agents.
 [share the writing between several models](moves.md#writer-model-mix).
 [Models and prices](models.md)
 
-The LLM is reached through the Anthropic API or the Claude Code command (`agents.backend`). For a dry
-run it can be replaced by a script (`stub`).
+Choose `agents.backend` independently of the [coding agent that sets up the search](get-started.md#which-coding-agent).
+The Anthropic API and Claude Code support all roles. [Codex CLI](models.md#codex-cli) supports the
+writer, analyst and a limited strategist. Choose `stub` for an offline dry run.
 
 ## Auditing
 

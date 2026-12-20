@@ -235,9 +235,9 @@ Reference rows are shown and marked as such; they take no part in selection.
 
 ## Steering record
 
-A run that was steered is not a clean test of one fixed strategy. The report lists every entry of the
-ledger with the number of evaluations at which it took effect, and the study file says how many
-steering entries the run had.
+Steering can change the strategy during a search. The report lists each ledger entry and the
+evaluation count when it took effect. The [study file](study.md) counts applied setting changes and
+accepted notes after the first completed evaluation, including notes later withdrawn.
 
 ## Chat
 

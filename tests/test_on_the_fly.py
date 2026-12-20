@@ -208,7 +208,7 @@ def test_designs_from_a_study_file_are_fitted_here_or_kept_as_ideas(tmp_path, ca
     # A study of another project, on other data: its code has none of this project's blocks.
     other = os.path.join(str(tmp_path), "other_study.json")
     with open(other, "w", encoding="utf-8") as handle:
-        json.dump({"format_version": "0.4", "experiment": {"id": "atac-k562", "data": {"name": "K562 ATAC"},
+        json.dump({"format_version": "0.4", "experiment": {"id": "sensor-study", "data": {"name": "Sensor readings"},
                                                             "evaluation": {"primary_metric": "pearson_r", "direction": "maximize"},
                                                             "conclusions": {"findings": ["Dilated residual towers beat plain ones."]}},
                    "models": [{"id": "M1", "name": "dilated tower", "family": "conv", "code": "class Net:\n    depth = 9\n"},
@@ -220,7 +220,7 @@ def test_designs_from_a_study_file_are_fitted_here_or_kept_as_ideas(tmp_path, ca
     capsys.readouterr()
     assert main(["import", folder, "--name", "t", "--from-study", mine, "--top", "2", "--by", "Ada"]) == 0
     assert main(["import", folder, "--name", "t", "--from-study", other, "--top", "1", "--by", "Ada"]) == 0
-    assert "data: K562 ATAC" in capsys.readouterr().out
+    assert "data: Sensor readings" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         main(["import", folder, "--name", "t", "--from-study", os.path.join(folder, "brief.yaml"), "--by", "Ada"])   # not a study
     with pytest.raises(SystemExit):
@@ -232,7 +232,7 @@ def test_designs_from_a_study_file_are_fitted_here_or_kept_as_ideas(tmp_path, ca
     assert len(imported) == 2 and all(r["performance"]["status"] in SCORED for r in imported)       # same project: fitted here
     assert {r["history"]["imported_from"]["model"] for r in imported} == {m["model"] for m in models[:2]}
     ideas = second.store.read("ideas")
-    assert [i["model"] for i in ideas] == ["M1"] and ideas[0]["data_there"] == "K562 ATAC" and "depth = 9" in ideas[0]["code"]
+    assert [i["model"] for i in ideas] == ["M1"] and ideas[0]["data_there"] == "Sensor readings" and "depth = 9" in ideas[0]["code"]
     entries = [e for e in second.store.merged_list("ledger") if e["kind"] == "import"]
     assert [len(e["imported"]) for e in entries] == [2, 0] and entries[1]["ideas"] == ["M1 as I1"]
     # A writer of a new design is shown the idea, with where it came from.
@@ -241,5 +241,5 @@ def test_designs_from_a_study_file_are_fitted_here_or_kept_as_ideas(tmp_path, ca
     ask = {"mode": "new", "parents": [], "source": space.full(table, {}), "allowed": {n: b["kind"] for n, b in table.items()},
            "purpose": "search", "move": "new_approach"}
     shown = second.designer.context(ask, view, second.settings, [])
-    assert shown["designs_from_other_studies"][0]["study"] == "atac-k562"
+    assert shown["designs_from_other_studies"][0]["study"] == "sensor-study"
     assert "designs_from_other_studies" not in second.designer.context(dict(ask, mode="local", move="settings_move", step="small"), view, second.settings, [])

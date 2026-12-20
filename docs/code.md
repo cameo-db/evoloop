@@ -263,8 +263,8 @@ From a request to a design that can be run.
 | &nbsp;&nbsp;[`.estimated()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/design.py#L447) | A settings move drawn by the estimator (`variation.settings_by: tpe`): every open setting at once. |
 | &nbsp;&nbsp;[`.changed()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/design.py#L471) | The blocks a proposal changes: those it gives in full, and those it edits by find-and-replace. |
 | &nbsp;&nbsp;[`.commit()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/design.py#L490) | The run record of the chosen proposal, or (None, why nothing can be run). |
-| &nbsp;&nbsp;[`.baseline()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/design.py#L595) | The base code as it stands, as the first design. |
-| &nbsp;&nbsp;[`.again()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/design.py#L608) | A further run of an existing design: another seed for a re-check, or the same design under a new setting of the run length (a reference for the new period). |
+| &nbsp;&nbsp;[`.baseline()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/design.py#L596) | The base code as it stands, as the first design. |
+| &nbsp;&nbsp;[`.again()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/design.py#L609) | A further run of an existing design: another seed for a re-check, or the same design under a new setting of the run length (a reference for the new period). |
 
 ## `agents.py` { #m-agents-py }
 
@@ -279,7 +279,8 @@ The agent roles, and the one way they are called.
 | [`class Agents`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L253) |  |
 | &nbsp;&nbsp;[`.available()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L298) | Why no call can be made now, or None. |
 | &nbsp;&nbsp;[`.draw_writer()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L316) | The model for one writer call when several write (`agents.writer_mix`): by counting, so the realised shares follow the shares set, whatever the order the calls come in. |
-| [`spend(store)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L432) | Agent cost by role: calls, dollars, seconds, failures. |
+| [`forecast_score(gain, probability_better)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L432) | Weight a predicted gain by the chance of improvement and a loss by the chance of no improvement. |
+| [`spend(store)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L437) | Agent cost by role: calls, dollars, seconds, failures. |
 
 ## `space.py` { #m-space-py }
 
@@ -575,12 +576,12 @@ Auditing the agents, like reviewing a consulting group.
 | [`spearman(pairs)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L24) |  |
 | [`forecasts(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L78) | Rounded rows for display. |
 | [`scorecard(store, view, founder_share)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L87) |  |
-| [`family_counts(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L131) |  |
-| [`merge_families(store, view, labels, keep, by, call)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L139) | Count several family labels as one. |
-| [`analyst_runs_shown(context)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L161) | The same evidence IDs for citation checks and the call record. |
-| [`analysis_results(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L197) | Keep the saved analyst cursor in completion order, including historical imports. |
-| [`analyse(store, agents, designer, view, settings, since)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L203) | The analyst's turn: lessons from the results since its last call, and questions for the person. |
-| [`review(store, agents, view, settings, why, only)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L261) | The assessor's review of each role, written for the person. |
+| [`family_counts(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L132) |  |
+| [`merge_families(store, view, labels, keep, by, call)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L140) | Count several family labels as one. |
+| [`analyst_runs_shown(context)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L162) | The same evidence IDs for citation checks and the call record. |
+| [`analysis_results(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L198) | Keep the saved analyst cursor in completion order, including historical imports. |
+| [`analyse(store, agents, designer, view, settings, since)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L204) | The analyst's turn: lessons from the results since its last call, and questions for the person. |
+| [`review(store, agents, view, settings, why, only)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L262) | The assessor's review of each role, written for the person. |
 
 ## `report.py` { #m-report-py }
 

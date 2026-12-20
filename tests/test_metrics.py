@@ -15,8 +15,8 @@ def test_set_up_asks_what_the_score_is_called_and_what_to_track():
     assert fields[at + 1:at + 3] == ["objective.metric", "evaluation.metrics"]          # asked straight after the direction
     brief = {"objective": {"goal": "better", "direction": "maximize"}}
     assert interview.record(brief, "objective.metric", "pearson_r") is None
-    assert interview.record(brief, "evaluation.metrics", "pearson_r: Pearson r per peak; count_r2: R2 of log counts") is None
-    assert brief["evaluation"]["metrics"] == {"pearson_r": "Pearson r per peak", "count_r2": "R2 of log counts"}
+    assert interview.record(brief, "evaluation.metrics", "pearson_r: Pearson r per sensor; count_r2: R2 of log counts") is None
+    assert brief["evaluation"]["metrics"] == {"pearson_r": "Pearson r per sensor", "count_r2": "R2 of log counts"}
     assert interview.record(brief, "evaluation.metrics", "just some words") is not None  # not a list of name: definition
     assert form.check_value("evaluation.metrics", {"auroc": {"definition": "area under the ROC curve", "direction": "maximize", "split": "test"}}) is None
     assert form.check_value("evaluation.metrics", {"auroc": {"direction": "maximize"}}) is not None
@@ -28,7 +28,7 @@ def test_the_plan_says_what_is_optimized_and_tracked():
     unnamed = "\n".join(form.at_a_glance(form.resolve(base)[0]))
     assert "Score:           not named (set objective.metric" in unnamed and "higher is better" in unnamed
     named = dict(base, objective=dict(base["objective"], metric="pearson_r"),
-                 evaluation={"metrics": {"pearson_r": "Pearson r per peak", "count_r2": "R2 of log counts"}})
+                 evaluation={"metrics": {"pearson_r": "Pearson r per sensor", "count_r2": "R2 of log counts"}})
     assert "Score:           pearson_r, higher is better; also tracked: count_r2" in "\n".join(form.at_a_glance(form.resolve(named)[0]))
 
 
@@ -53,11 +53,11 @@ def test_set_up_asks_which_test_evaluations_to_run_and_they_reach_the_plan_the_l
     fields = [q["field"] for q in interview.QUESTIONS]
     assert fields[fields.index("evaluation.metrics") + 1] == "evaluation.test_metrics"
     brief = {"objective": {"goal": "better", "direction": "maximize", "metric": "pearson_r"}}
-    assert interview.record(brief, "evaluation.test_metrics", "test_pearson_r: held-out chromosomes; variant_auroc: variant effects") is None
-    assert set(brief["evaluation"]["test_metrics"]) == {"test_pearson_r", "variant_auroc"}
-    assert form.check_value("evaluation.test_metrics", {"variant_auroc": {"definition": "AUROC on variants", "dataset": "variant-set"}}) is None
+    assert interview.record(brief, "evaluation.test_metrics", "test_pearson_r: held-out sites; outlier_auroc: outlier detection") is None
+    assert set(brief["evaluation"]["test_metrics"]) == {"test_pearson_r", "outlier_auroc"}
+    assert form.check_value("evaluation.test_metrics", {"outlier_auroc": {"definition": "AUROC on outliers", "dataset": "outlier-set"}}) is None
     plan = "\n".join(form.at_a_glance(form.resolve(dict(brief, run={"type": "refine"}, budget={"evaluations": 100}))[0]))
-    assert "Test evals:      test_pearson_r, variant_auroc (run on every design, kept from the agents)" in plan
+    assert "Test evals:      outlier_auroc, test_pearson_r (run on every design, kept from the agents)" in plan
 
     folder = search(tmp_path, budget__evaluations=7, evaluation__allowance=150, audit__reviews="none", strategist__mode="off",
                     objective__metric="valid_mse", evaluation__metrics={"n_constants": "constants in the formula"},

@@ -17,12 +17,11 @@ learn the commands.
 
 ## Start
 
-Clone evoloop and open it in Claude Code:
+Clone evoloop and open the folder in your coding agent.
 
 ```
 git clone https://github.com/cameo-db/evoloop.git
 cd evoloop
-claude
 ```
 
 Then say what you want, in your own words. For example:
@@ -39,7 +38,7 @@ Two kinds of agent are involved, and they are chosen separately.
 | | What it does | What it can be |
 |---|---|---|
 | The coding agent you talk to | sets the search up with you, launches it, reports on it, applies your feedback | any coding agent that can read files and run commands |
-| The agents inside the search | write, analyze and review designs, called by the controller | Anthropic models, through the API or the Claude Code command line |
+| The agents inside the search | propose and analyze designs, with roles depending on the backend | [Codex CLI, Claude Code, or the Anthropic API](models.md#backends). Use the stub for offline tests. |
 
 The instructions for the coding agent are one file, [`AGENTS.md`](https://github.com/cameo-db/evoloop/blob/main/AGENTS.md),
 at the top of the repository. It tells the agent to put every setup question to you, to prove the

@@ -429,6 +429,11 @@ class Agents:
             self.dollars += float(cost or 0.0)
 
 
+def forecast_score(gain: float, probability_better: float) -> float:
+    """Weight a predicted gain by the chance of improvement and a loss by the chance of no improvement."""
+    return gain * (probability_better if gain >= 0 else 1.0 - probability_better)
+
+
 def spend(store: Store) -> Dict[str, Dict[str, float]]:
     """Agent cost by role: calls, dollars, seconds, failures."""
     out: Dict[str, Dict[str, float]] = {}

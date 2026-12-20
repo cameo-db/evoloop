@@ -130,7 +130,7 @@ def test_best_guesses_from_the_machine_the_folder_and_the_answers(tmp_path, monk
     assert "agents.backend" not in made and "budget.evaluations" not in made    # never over what was answered
     assert "objective.goal" not in made and "evaluation.allowance" not in made  # nothing is guessed without evidence
     assert made["evaluation.noise"] == 0.001                                    # a small value is suggested, with its reason
-    named = {"objective": {"goal": "Raise the Pearson correlation on held-out peaks."}}
+    named = {"objective": {"goal": "Raise the Pearson correlation on held-out sites."}}
     bare = str(tmp_path / "bare")                                               # no task.md to say which way is better
     os.makedirs(bare)
     made = interview.infer(bare, named)

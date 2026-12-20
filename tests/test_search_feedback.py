@@ -45,7 +45,7 @@ class SearchFeedback(Scratch):
 
     def test_hybrid_schema_asks_for_both_parents(self):
         schema = role_schema("writer", dict(request=dict(number_of_proposals=1, move="hybrid"),
-                             blocks_you_may_change={"numerator": {}}, parents=[dict(candidate="C2"), dict(candidate="C9")]))
+                             blocks_you_may_change={"model": {}}, parents=[dict(candidate="C2"), dict(candidate="C9")]))
         proposal = schema["properties"]["proposals"]["items"]
         self.assertIn("parts_from", proposal["required"])
         self.assertEqual(proposal["properties"]["parts_from"]["required"], ["C2", "C9"])

@@ -83,7 +83,7 @@ QUESTIONS: List[Dict[str, Any]] = [
             "results are compared only with results on the same data."},
     {"field": "data.splits", "empty": "not recorded", "section": "Data", "title": "Data split", "kind": "text",
      "question": "How is the data split into training, validation and test sets?",
-     "why": "In a sentence, for instance `chromosomes 8 and 9 held out for test, 10 for validation`. The split is "
+     "why": "In a sentence, for instance `sites 8 and 9 held out for test, 10 for validation`. The split is "
             "yours to choose. It is recorded in the study file, and it says which data each metric was computed on."},
     {"field": "data.fraction", "section": "Data", "title": "Share of the training data", "kind": "number",
      "question": "What share of the training data should each training run use?",

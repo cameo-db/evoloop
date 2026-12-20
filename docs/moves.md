@@ -78,10 +78,13 @@ the pair worth combining.
 ## Multiple proposals per slot
 
 With `variation.proposals_per_slot` above 1 (three at about 100 evaluations, four at about 30), a writer
-returns several different
-proposals, each with a forecast. Only one is trained: the one with the best forecast plus a bonus for
-being unlike what has been tried ([the novelty dial](schedule.md#novelty)). A bold idea gets
-its chance on paper, before a training run is spent on it.
+returns several proposals. EvoLoop trains the one with the highest combined forecast score and
+[novelty bonus](schedule.md#novelty).
+
+The writer estimates a signed gain `g` in noise floors and a probability `p` of beating the reference.
+The forecast score is `g * p` for a predicted gain and `g * (1 - p)` for a predicted loss.
+For example, a forecast of −2 with a 10% chance of improvement scores −1.8. Raising that chance
+to 40% improves the score to −1.2. A missing forecast contributes zero.
 
 ## Diff edits
 

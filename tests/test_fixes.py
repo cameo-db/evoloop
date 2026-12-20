@@ -69,8 +69,8 @@ def test_a_run_kept_from_before_is_not_reviewed_twice(tmp_path):
 
 
 def test_an_imported_score_says_what_it_measured(tmp_path):
-    assert study.score_there(0.76, "pearson_r", "K562 ATAC-seq") == (
-        "Its score there was 0.76 pearson_r on K562 ATAC-seq, as that search's evaluator computed it: it is not a score "
+    assert study.score_there(0.76, "pearson_r", "Sensor readings") == (
+        "Its score there was 0.76 pearson_r on Sensor readings, as that search's evaluator computed it: it is not a score "
         "of this search.")
     assert "in a metric that search did not name" in study.score_there(0.76, None, None)
     source = search(tmp_path / "a", budget__evaluations=3, objective__metric="val_mse", data__name="the toy curve", **SMALL)
@@ -116,16 +116,16 @@ def test_a_question_can_be_answered_or_closed(tmp_path):
     for text in ("Is the score there the same metric?", "Should larger models be tried?"):
         controller.store.append("questions", {"id": "Q%d" % (len(controller.store.read("questions")) + 1), "question": text,
                                               "default": "assume not", "from": "analyst", "status": "open"})
-    assert main(["reply", folder, "--name", "t", "--id", "Q1", "No: it was measured on other peaks.", "--by", "Ada"]) == 0
+    assert main(["reply", folder, "--name", "t", "--id", "Q1", "No: it was measured on other sites.", "--by", "Ada"]) == 0
     assert main(["reply", folder, "--name", "t", "--id", "Q2", "--by", "Ada"]) == 0                   # closed, unanswered
     assert main(["reply", folder, "--name", "t", "--id", "Q9", "nothing", "--by", "Ada"]) == 0
     again, _ = run(folder)
     asked = again.store.merged("questions")
-    assert asked["Q1"]["status"] == "answered" and asked["Q1"]["answer"] == "No: it was measured on other peaks."
+    assert asked["Q1"]["status"] == "answered" and asked["Q1"]["answer"] == "No: it was measured on other sites."
     assert asked["Q2"]["status"] == "dismissed"
     notes = [e for e in again.store.merged_list("ledger") if e.get("kind") == "note" and e.get("answers") == "Q1"]
     assert len(notes) == 1 and notes[0]["status"] == "active" and notes[0]["roles"] == []
-    assert "Is the score there the same metric?" in notes[0]["text"] and "other peaks" in notes[0]["text"]
+    assert "Is the score there the same metric?" in notes[0]["text"] and "other sites" in notes[0]["text"]
     assert [e for e in again.store.merged_list("ledger") if e.get("kind") == "reply" and e.get("status") == "refused"]
     with open(os.path.join(again.run_dir, "report.md")) as handle:
         assert "Questions for you" not in handle.read()                          # none is open any more

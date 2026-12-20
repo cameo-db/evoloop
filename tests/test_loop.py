@@ -30,9 +30,17 @@ def test_end_to_end(tmp_path):
     folder = search(tmp_path, budget__evaluations=22, evaluation__allowance=300, audit__reviews="halfway",
                     crossover__kinds=["block_swap", "graft", "hybrid"])
     controller, reason = run(folder)
-    assert reason == "the budget of 22 evaluations is spent"
     view = controller.view()
-    assert controller.spent(view) >= 22
+    # A short job can finish between polls. Each observed early stop saves half a unit,
+    # and only a pair of those savings can fund another full evaluation.
+    fits = scored(view)
+    stops = sum(bool(r.get("screened")) for r in fits)
+    assert len(fits) == 22 + stops // 2
+    assert controller.spent(view) == len(fits) - .5 * stops
+    if stops % 2:
+        assert reason == "the budget has 0.5 evaluation units left, too little to start another full evaluation"
+    else:
+        assert reason == "the budget of 22 evaluations is spent"
     baseline = [r for r in view.runs.values() if r["purpose"] == "baseline"][0]
     best = view.best()
     assert best["value"] > view.own_value(baseline)                      # the search found something better

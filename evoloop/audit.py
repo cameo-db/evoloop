@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from .agents import AgentError, Agents, spend
+from .agents import AgentError, Agents, forecast_score, spend
 from .schedule import credit
 from .store import Store, View, cached_score, finite_number
 
@@ -95,7 +95,8 @@ def scorecard(store: Store, view: View, founder_share: float = 0.5) -> Dict[str,
             "sign_right": "%d of %d" % (right, len(rows)),
             "mean_stated_gain": round(sum(r["stated_gain"] for r in rows) / len(rows), 2),
             "mean_gain": round(sum(r["gain"] for r in rows) / len(rows), 2),
-            "rank_correlation": spearman([(r["stated_gain"] * r["stated_probability"], r["gain"]) for r in rows]),
+            "rank_correlation": spearman([(forecast_score(r["stated_gain"], r["stated_probability"]), r["gain"])
+                                          for r in rows]),
             "beat_reference_by_a_noise_floor": "%d of %d" % (len(better), len(rows)),
             "mean_stated_probability": round(sum(r["stated_probability"] for r in rows) / len(rows), 2)}
     by_move: Dict[str, Dict[str, Any]] = {}

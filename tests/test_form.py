@@ -65,7 +65,7 @@ def test_a_named_run_type_keeps_its_strategy_at_any_budget(evaluations):
 
 
 def test_values_of_the_wrong_kind_are_refused():
-    assert form.check_change("evaluation.seed", "abc") is not None
+    assert form.check_change("evaluation.seed", "not-an-integer") is not None
     assert form.check_change("evaluation.seed", 3) is None
     assert form.check_change("evaluation.screen_keep", 0) is not None
     assert form.check_change("variation.step_adaptation", "yes") is not None
