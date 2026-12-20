@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from . import approaches, audit, form, jobs, report, schedule, site, skill, space, strategies, strategist, study
 from .agents import AgentError, Agents, AgentsUnavailable
 from .design import Designer
-from .store import ENDED, SCORED, Store, View, finite_number, read_json, write_json
+from .store import ENDED, SCORED, Store, View, cached_score, evaluation_count, finite_number, read_json, write_json
 
 REPLACEMENTS = 2      # how often the design of one waiting job may be replaced
 STOP_GRACE = 300.0    # seconds a run told to stop is given at the least
@@ -162,8 +162,7 @@ class Controller:
 
     def ledger(self, entry: Dict[str, Any]) -> Dict[str, Any]:
         entry = dict(entry, id="S%d" % (len(self.store.read("ledger")) + 1))
-        entry.setdefault("at_evaluations", len([r for r in self.store.merged("runs").values()
-                                                if r["performance"].get("status") in SCORED]))
+        entry.setdefault("at_evaluations", evaluation_count(self.store.merged("runs").values()))
         return self.store.append("ledger", entry)
 
     def update(self, run_id: str, **fields: Any) -> None:
@@ -1015,12 +1014,15 @@ class Controller:
         self.strategy_turn(view, room)
         level = self.settings["harness"]["level"]
         every = int(self.settings["harness"]["analyst_every"] or 0)
-        seen = [r for r in view.ended() if r["performance"].get("status") != "not_run"]
-        if not self.draining and not self.stop_now and level != "minimal" and every > 0 and len(seen) - int(self.state["analysed"]) >= every \
-                and len(seen) > int(self.state.get("analysis_failed_at", -1)) \
+        # A cached parent remains on the leaderboard, but is not a new result for the analyst.
+        since = int(self.state["analysed"])
+        seen = audit.analysis_results(view)
+        failed_at = int(self.state.get("analysis_failed_at", 0))
+        if not self.draining and not self.stop_now and level != "minimal" and every > 0 \
+                and sum(not cached_score(r) for r in seen[since:]) >= every \
+                and (failed_at <= since or any(not cached_score(r) for r in seen[failed_at:])) \
                 and not any(item[0] == "analyst" for item in self.side) and not self.agents.available() \
                 and not strategist.reserve_reached(self.agents, self.settings):
-            since = int(self.state["analysed"])
             self.state["analysed"] = len(seen)
             self.side.append(("analyst", self.pool.submit(audit.analyse, self.store, self.agents, self.designer, view,
                                                           self.settings, since), since))
@@ -1289,7 +1291,7 @@ class Controller:
         # Recheck the action against today's leader. Approval cannot change what the agent predicted.
         update = {"id": decision_id, "status": "approved", "answered_by": who, "answer_reason": why,
                   "t": time.time(), "best_before": view.display(best["value"]) if best else None,
-                  "at_evaluations": sum(r["performance"].get("status") in SCORED for r in view.runs.values()),
+                  "at_evaluations": evaluation_count(view.runs.values()),
                   "period": view.period, "at_designs": strategist.designs_ever(view), "effects": effects}
         if held[0].get("forecast_reference"):
             outcome = strategist.score(view, held[0], int(self.settings["strategist"]["horizon"]))

@@ -51,6 +51,24 @@ class StrategyForecasts(Scratch):
         self.assertEqual(approved["forecast_reference"], proposed["forecast_reference"])
         self.assertEqual(approved["outcome"]["gain"], 7)
 
+    def test_cached_results_anchor_forecasts_without_advancing_the_evaluation_count(self):
+        c = self.controller()
+        c.store.append("runs", dict(row(1, .60, purpose="baseline"), charge=0.0))
+        c.store.append("runs", dict(row(2, .65, purpose="import"), charge=0.0))
+        decision = self.meeting(c, c.view())
+        proposed = c.record(decision, {}, status="proposed")
+        self.assertEqual(proposed["forecast_reference"]["score"], .65)
+        self.assertEqual(proposed["at_evaluations"], 0)
+        # An ordinary re-fitted import and a partial fit each advance the count once.
+        c.store.append("runs", row(3, .66, purpose="import"))
+        c.store.append("runs", dict(row(4, .62, status="stopped_early"), charge=.25))
+        c.store.append("runs", row(5, None, status="failed"))
+        c.answer(proposed["id"], True, "reviewer", "proceed")
+        approved = c.store.merged("ledger")[proposed["id"]]
+        self.assertEqual(approved["at_evaluations"], 2)
+        self.assertEqual(c.store.read("ledger")[-1]["at_evaluations"], 2)
+        self.assertEqual(c.view().charged(), 1.25)
+
     def test_last_reply_without_another_controller_turn(self):
         c = self.controller()
         c.store.append("runs", row(1, .60))

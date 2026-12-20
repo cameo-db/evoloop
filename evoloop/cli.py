@@ -605,7 +605,13 @@ def cmd_status(args: Any) -> int:
         budget["spent"], budget["evaluations"], round(100 * budget["fraction"]), runs.get("running", 0),
         runs.get("queued", 0) + runs.get("designed", 0), snap["designing"]))
     best = snap.get("best")
-    out("  Best: %s" % ("%s (%s), score %s" % (best["candidate"], best["family"], format(best["score"], ".6g")) if best else "none yet"))
+    if snap.get("warm_start"):
+        from . import study
+        out("  " + study.warm_summary(snap["warm_start"]))
+        if best:
+            out("  Overall leader %s (%s) scored %.6g." % (best["candidate"], best["family"], best["score"]))
+    else:
+        out("  Best: %s" % ("%s (%s), score %s" % (best["candidate"], best["family"], format(best["score"], ".6g")) if best else "none yet"))
     out("  Ended without a score: %d failed, %d invalid or rejected, %d refused before running." % (
         runs.get("failed", 0), runs.get("invalid", 0), runs.get("not_run", 0)))
     spend = snap.get("spend") or {}

@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from . import space
 from .agents import spend
-from .store import ENDED, View, finite_number, write_json
+from .store import ENDED, View, cached_score, evaluation_count, finite_number, write_json
 
 NOT = "not_reported"
 FORMAT_VERSION = "0.4"
@@ -41,12 +41,46 @@ def other_data(s: Dict[str, Any]) -> Dict[str, str]:
             if isinstance(about, dict) and about.get("dataset")}
 
 
+def warm_start(view: View) -> Optional[Dict[str, Any]]:
+    """Count scored fits across the run and rank fresh full fits in the current period only."""
+    cached = sum(cached_score(r) for r in view.runs.values())
+    if not cached:
+        return None
+    # A cached parent may later have a fresh recheck. Recompute its mean without the cached fit.
+    fresh = view.subset(lambda r: not cached_score(r))
+    best = fresh.best()
+    leader = None
+    if best:
+        fits = [rid for rid in best["runs"] if fresh.full_value(fresh.runs[rid]) is not None]
+        leader = {"candidate": best["id"], "score": fresh.display(best["value"])}
+        if len(fits) == 1:
+            leader["run"] = fits[0]
+        else:
+            leader["runs"] = fits
+    return {"cached": cached, "fresh": evaluation_count(view.runs.values()), "best_fresh": leader}
+
+
+def warm_summary(warm: Dict[str, Any]) -> str:
+    n, k, best = warm["fresh"], warm["cached"], warm["best_fresh"]
+    text = ("The run includes %d fresh evaluation%s and %d cached score%s. Cached scores used no evaluation budget."
+            % (n, "" if n == 1 else "s", k, "" if k == 1 else "s"))
+    if not best:
+        return text + " No fresh fit has a full score in the current period."
+    if best.get("runs"):
+        return text + " The best fresh design was %s with a mean score of %.8g across %d fresh fits (%s)." % (
+            best["candidate"], best["score"], len(best["runs"]), ", ".join(best["runs"]))
+    return text + " The best fresh design was %s (%s) with a score of %.8g." % (
+        best["candidate"], best["run"], best["score"])
+
+
 def build(controller: Any, view: View) -> Dict[str, Any]:
     s, designer, store = controller.settings, controller.designer, controller.store
     base = os.path.join(controller.folder, "base")
     best = view.best()
     lineages = view.lineages()
-    captured = next((r["captured"] for r in view.runs.values() if isinstance(r.get("captured"), dict)), {})
+    local = [r for r in view.runs.values() if not cached_score(r)]
+    environment = next((r["captured"]["environment"] for r in local
+                        if isinstance(r.get("captured"), dict) and r["captured"].get("environment")), NOT)
     ledger = store.merged_list("ledger")
     steered = [e for e in ledger if e.get("kind") in ("set", "note") and e.get("status") in ("applied", "active")
                and e.get("at_evaluations", 0) > 0]
@@ -54,6 +88,9 @@ def build(controller: Any, view: View) -> Dict[str, Any]:
         s["strategy"]["mechanism"], " on %d islands" % s["strategy"]["islands"] if int(s["strategy"]["islands"]) > 1 else "",
         s["harness"]["level"], s["run"]["type"], s["space"]["preset"], len(steered),
         " (a steered run: see ledger.jsonl)" if steered else "")
+    warm = warm_start(view)
+    if warm:
+        method += " " + warm_summary(warm)
     data = s["data"]
     experiment = {
         "id": "%s-%s" % (os.path.basename(controller.folder), controller.name), "title": or_not(s["objective"]["goal"]),
@@ -69,7 +106,7 @@ def build(controller: Any, view: View) -> Dict[str, Any]:
                        "selection_split": "valid", "test_policy": "held out; never shown to an agent or used to choose"
                        if s["evaluation"]["test_set"] == "held_out" else NOT, "noise_floor": or_not(s["evaluation"]["noise"]),
                        "metrics": tracked(s) or NOT},
-        "environment": captured.get("environment") or NOT,
+        "environment": environment,
         "search": {"method": method, "budget": {"evaluations": s["budget"]["evaluations"], "spent": controller.spent(view),
                                                  "agent_dollars": NOT if s["agents"]["backend"] == "codex_cli" else round(sum(r["dollars"] for r in spend(store).values()), 4)},
                    "lineages": [{"id": l["id"], "name": l["id"], "family": or_not(l["family"]), "parents": l["parents"]}
@@ -81,7 +118,7 @@ def build(controller: Any, view: View) -> Dict[str, Any]:
     models = []
     for model in view.models.values():
         blocks = designer.blocks(model.get("candidate")) if model.get("candidate") else {}
-        speed = next(((r["performance"].get("inference_speed")) for r in view.runs.values()
+        speed = next(((r["performance"].get("inference_speed")) for r in local
                       if r.get("model") == model["id"] and r["performance"].get("inference_speed")), None)
         models.append({"id": model["id"], "name": model.get("name") or model["id"], "family": or_not(model.get("family")),
                        "parent": model.get("parent"), "inputs": NOT, "outputs": NOT,
@@ -90,7 +127,7 @@ def build(controller: Any, view: View) -> Dict[str, Any]:
     training = {}
     for recipe in view.recipes.values():
         blocks = designer.blocks(recipe.get("candidate")) if recipe.get("candidate") else {}
-        resolved = next((r["captured"].get("training") for r in view.runs.values()
+        resolved = next((r["captured"].get("training") for r in local
                          if r.get("recipe") == recipe["id"] and isinstance(r.get("captured"), dict)
                          and r["captured"].get("training")), None) or {}
         training[recipe["id"]] = {
@@ -113,6 +150,9 @@ def build(controller: Any, view: View) -> Dict[str, Any]:
             "history": {"lineage": h.get("lineage"), "parent": h.get("parent"), "move": MOVES.get(h.get("move"), h.get("move")),
                         "hypothesis": or_not(h.get("hypothesis")), "predicted_effect": or_not(h.get("predicted_effect"))},
             "performance": {"status": status}}
+        if cached_score(run):
+            # Retain the original training kind. Move records how this score entered the search.
+            entry["history"]["move"] = "cached_" + run["purpose"]
         if h.get("second_parent"):
             entry["history"]["second_parent"] = h["second_parent"]
         if run.get("allowance") is not None:

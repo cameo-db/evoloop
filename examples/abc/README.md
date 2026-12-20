@@ -51,4 +51,26 @@ identifies the earlier run and candidate, or the local candidate for a seed
 already present. Registration adds no designs or scores to the current run.
 Register history again when resuming with a new controller.
 
+### Including earlier proposals
+
+To exclude formulas that earlier writers suggested, including alternatives
+that were never selected or whose evaluation later failed, opt in when
+registering a run.
+
+```python
+registered = guard.add_history(previous, "prior/adapter/features.npz", include_proposals=True)
+```
+
+The guard looks up successful writer calls in `calls.jsonl` and reads their
+saved replies. It checks complete `numerator` blocks with the current parser
+and predictor, skipping missing or malformed replies, edits that depend on
+a parent, and invalid formulas. An invalid **scored** formula still aborts
+registration of the whole run. No historical source code is executed.
+
+The return value counts newly registered source texts. A refusal citing
+`first/replies/A7.json#2` refers to the second proposal in writer reply
+`A7` from run `first`. The same full comparison across both contact conditions
+applies. To give scored candidates priority across multiple runs, register all
+their scored histories first, then register each again with the option enabled.
+
 Run `python -m pytest tests/test_abc_guard.py` for a synthetic example.

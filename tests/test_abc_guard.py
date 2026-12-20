@@ -170,8 +170,70 @@ def test_history_allows_the_same_missing_contacts_and_never_loads_labels(guard, 
     assert "earlier/C1" in guard({"numerator": "num = 2 * a * c"}, View({}, {}, {}))
 
 
-def test_bad_prior_formula_cannot_leave_partial_history(guard, tmp_path):
+@pytest.mark.parametrize("include_proposals", [False, True])
+def test_bad_prior_formula_cannot_leave_partial_history(guard, tmp_path, include_proposals):
     folder = saved_run(tmp_path, [("num = a * c", "done", 0.5), ("num = unknown()", "done", 0.4)])
+    save_reply(folder, "A1", [proposal("num = a * hic")])
     with pytest.raises(ValueError, match="Unknown formula"):
-        guard.add_history(folder, tmp_path / "features.npz")
-    assert guard({"numerator": "num = a * c"}, View({}, {}, {})) is None
+        guard.add_history(folder, tmp_path / "features.npz", include_proposals=include_proposals)
+    assert not guard.samples
+    for source in ("num = a * c", "num = a * hic"):
+        assert guard({"numerator": source}, View({}, {}, {})) is None
+
+
+def proposal(source):
+    return {"blocks": {"numerator": source}}
+
+
+def save_reply(folder, aid, proposals, **fields):
+    store = Store(str(folder))
+    store.append("calls", dict({"id": aid, "role": "writer"}, **fields))
+    replies = folder / "replies"
+    replies.mkdir(exist_ok=True)
+    write_json(str(replies / (aid + ".json")), {"proposals": proposals})
+
+
+def test_proposal_history_is_opt_in_and_identifies_the_first_valid_reply(guard, tmp_path):
+    folder = saved_run(tmp_path, [("num = a * hic", "done", .4)])
+    save_reply(folder, "A7", [proposal("num = a * hic"), proposal("num = a * c")])
+    save_reply(folder, "A9", [proposal("num = a * c")])
+    empty, features = View({}, {}, {}), tmp_path / "features.npz"
+    assert guard.add_history(folder, features) == 1
+    assert guard({"numerator": "num = 2 * a * c"}, empty) is None
+    assert guard.add_history(folder, features, include_proposals=True) == 1
+    assert guard.add_history(folder, features, include_proposals=True) == 0
+    assert "earlier/replies/A7.json#2" in guard({"numerator": "num = 2 * a * c"}, empty)
+    assert "earlier/C1" in guard({"numerator": "num = a * hic"}, empty)
+    assert "as C1 " in guard({"numerator": "num = 2 * a * c"}, previous())
+
+
+def test_valid_writer_proposal_counts_even_if_the_old_job_failed(guard, tmp_path):
+    folder = saved_run(tmp_path, [("num = a * c", "failed", None)])
+    save_reply(folder, "A4", [proposal("num = a * c")])
+    guard.index = np.array([0, 1, 2])
+    assert guard.add_history(folder, tmp_path / "features.npz", include_proposals=True) == 1
+    empty = View({}, {}, {})
+    assert guard({"numerator": "num = a * c * dhs"}, empty) is None  # sample alone agrees
+    assert guard({"numerator": "num = a * hic"}, empty) is None  # only one contact condition agrees
+    assert "earlier/replies/A4.json#1" in guard({"numerator": "num = 2 * a * c"}, empty)
+
+
+def test_invalid_replies_do_not_hide_valid_siblings_or_register_untrusted_text(guard, tmp_path):
+    folder = saved_run(tmp_path, [("num = a * hic", "done", .4)])
+    save_reply(folder, "A1", [proposal("num = a * c")], role="analyst")
+    save_reply(folder, "A2", [proposal("num = a * c")], error="call failed")
+    save_reply(folder, "A3", None)
+    save_reply(folder, "A4", [])
+    (folder / "replies" / "A4.json").write_text('{"proposals": [')
+    store = Store(str(folder))
+    store.append("calls", {"id": "A5", "role": "writer"})  # missing file
+    store.append("calls", {"id": "../A6", "role": "writer"})
+    write_json(str(folder / "A6.json"), {"proposals": [proposal("num = a * c")]})
+    invalid = [None, {}, {"blocks": []}, proposal(None), proposal(3), proposal("  "),
+               proposal("num = unknown()"), proposal("num = a / 0"),
+               dict(proposal("num = a * c"), edits=[{"find": "a", "replace": "b"}])]
+    save_reply(folder, "A7", invalid + [proposal("num = a * c * dhs")])
+    assert guard.add_history(folder, tmp_path / "features.npz", include_proposals=True) == 2
+    empty = View({}, {}, {})
+    assert guard({"numerator": "num = a * c"}, empty) is None
+    assert "earlier/replies/A7.json#10" in guard({"numerator": "num = a * c * dhs"}, empty)

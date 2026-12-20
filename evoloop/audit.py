@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 
 from .agents import AgentError, Agents, spend
 from .schedule import credit
-from .store import Store, View
+from .store import Store, View, cached_score
 
 
 def spearman(pairs: List[Any]) -> Optional[float]:
@@ -181,10 +181,17 @@ def _parent_results(context: Dict[str, Any], runs: List[Dict[str, Any]], view: V
                 visible.add(rid)
 
 
+def analysis_results(view: View) -> List[Dict[str, Any]]:
+    """Keep the saved analyst cursor in completion order, including historical imports."""
+    seen = (r for r in view.ended() if r["performance"].get("status") != "not_run")
+    return sorted(seen, key=lambda r: r.get("ended", 0))
+
+
 def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: Dict[str, Any], since: int) -> bool:
     """The analyst's turn: lessons from the results since its last call, and questions for the person."""
-    seen = [r for r in view.ended() if r["performance"].get("status") != "not_run"]
-    runs = sorted(seen, key=lambda r: r.get("ended", 0))[since:]
+    runs = [r for r in analysis_results(view)[since:] if not cached_score(r)]
+    if not runs:
+        return True
     context = {
         "objective": settings["objective"], "noise_floor": view.noise,
         "results": [{"run": r["id"], "candidate": r.get("candidate"), "lineage": r["history"].get("lineage"),
@@ -203,7 +210,7 @@ def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: D
         context["approaches"] = [{k: row[k] for k in ("id", "text", "by", "status", "designs", "finished", "win_rate")}
                                  for row in approaches.record(store, view).values()]
     try:
-        output = agents.call("analyst", context, about="results %d to %d" % (since, since + len(runs)))
+        output = agents.call("analyst", context, about="%d new results" % len(runs))
     except AgentError:
         return False
     # A candidate ID is not a run ID. A refused proposal, a refit or a

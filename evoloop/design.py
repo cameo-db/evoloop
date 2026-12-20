@@ -22,7 +22,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from . import approaches, jobs, space, tpe
 from .agents import AgentError, Agents
 from .schedule import phase_at, fraction_used
-from .store import ENDED, Store, View, finite_number, order, read_json, write_json
+from .store import ENDED, Store, View, cached_score, finite_number, order, read_json, write_json
 
 CHECK_FAILURES_SHOWN = 5     # quick-check errors a writer is shown, one per distinct error
 
@@ -220,6 +220,8 @@ class Designer:
                   "lineage": run["history"].get("lineage"), "family": cand["family"],
                   "score": view.display(cand["value"]), "move": run["history"].get("move"),
                   "change": run["history"].get("change_summary"), "valid": perf.get("valid")}
+        if cached_score(evaluation):
+            result["cached"] = True
         if len(cand["values"]) > 1:
             # The ranking and writer forecast use the mean. The diagnostics
             # belong to one actual fit, which may have a very different score.

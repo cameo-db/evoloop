@@ -6,8 +6,8 @@ import os
 import time
 from typing import Any, Dict, List, Optional
 
-from . import approaches, audit, form, schedule, skill, strategies, strategist
-from .store import ENDED, Store, View, write_json
+from . import approaches, audit, form, schedule, skill, strategies, strategist, study
+from .store import ENDED, Store, View, cached_score, write_json
 
 
 def untracked(settings: Dict[str, Any], view: Any) -> List[str]:
@@ -47,7 +47,13 @@ def leaderboard(view: View, limit: int = 15, columns: Optional[List[str]] = None
             state = "stopped at %d%%" % round(100 * float(share)) if isinstance(share, (int, float)) else "stopped early"
             length = cut.get("at") if cut and cut.get("at") is not None else None
         else:
+            cached = sum(cached_score(view.runs[r]) for r in cand["runs"] if view.counts(view.runs[r]))
             state = "full"
+            if cached == len(cand["values"]):
+                state = "cached"
+                length = run.get("allowance")  # The current allowance did not produce this score.
+            elif cached:
+                state = "cached + fresh"
         row = {"kind": kind, "model": cand["id"], "lineage": cand["lineage"], "family": cand["family"],
                "score": view.display(score), "state": state, "length": length,
                "fits": len(cand["values"]) or len(cand.get("partial") or [])}
@@ -91,6 +97,7 @@ def snapshot(controller: Any, view: View, reason: Optional[str] = None) -> Dict[
     blocked = controller.blocked or controller.agents.available() or controller.agent_block
     if reason and not reason.startswith(("paused", "interrupted")):
         blocked = None
+    warm = study.warm_start(view)
     return {
         "run": controller.name, "updated": time.strftime("%Y-%m-%d %H:%M:%S"), "updated_t": time.time(), "ended": reason,
         "controller": {"turn_seconds": controller.state.get("turn_seconds"), "poll_seconds": controller.poll_seconds,
@@ -98,6 +105,7 @@ def snapshot(controller: Any, view: View, reason: Optional[str] = None) -> Dict[
         "budget": {"evaluations": settings["budget"]["evaluations"], "spent": round(controller.spent(view), 2),
                    "fraction": round(schedule.fraction_used(view, settings), 3)},
         "best": {"candidate": best["id"], "score": view.display(best["value"]), "family": best["family"]} if best else None,
+        **({"warm_start": warm} if warm else {}),
         "runs": counts, "designing": len(controller.designing), "period": view.period,
         "strategy": {"mechanism": settings["strategy"]["mechanism"], "islands": settings["strategy"]["islands"],
                      "harness": settings["harness"]["level"], "coordinator": settings["harness"]["coordinator"],
@@ -163,7 +171,11 @@ def lines(controller: Any, view: View, reason: Optional[str] = None) -> List[str
         out[-1] = "%s. Evaluations used %s of %s. Codex calls used %s of %s. Dollar cost unavailable." % (
             reason or "Running", snap["budget"]["spent"], snap["budget"]["evaluations"],
             controller.agents.count, settings["budget"]["model_calls"])
-    if snap["best"]:
+    if snap.get("warm_start"):
+        out.append(study.warm_summary(snap["warm_start"]))
+        if snap["best"]:
+            out.append("Overall leader %s scored %.6g." % (snap["best"]["candidate"], snap["best"]["score"]))
+    elif snap["best"]:
         out.append("Best: %s (%s), score %.6g." % (snap["best"]["candidate"], snap["best"]["family"], snap["best"]["score"]))
     out += ["", "## Leaderboard (ranked by validation score)", ""] + table(leaderboard(view, int(settings["report"]["top"]), form.tracked_columns(settings),
                                                                          store.read("references"),

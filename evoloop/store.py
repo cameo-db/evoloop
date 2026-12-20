@@ -30,6 +30,17 @@ ENDED = ("done", "stopped_early", "failed", "invalid", "not_run")
 SEARCH_PURPOSES = ("search", "trial")   # runs that take part in selection as designs of their own
 
 
+def cached_score(run: Dict[str, Any]) -> bool:
+    """An imported result can rank here without a new evaluation or a job."""
+    return (run.get("purpose") in ("baseline", "import") and run.get("charge") == 0
+            and not run.get("job") and (run.get("performance") or {}).get("status") == "done")
+
+
+def evaluation_count(runs: Iterable[Dict[str, Any]]) -> int:
+    """Number of scored fits made here. A partially charged early stop is one fit."""
+    return sum((r.get("performance") or {}).get("status") in SCORED and not cached_score(r) for r in runs)
+
+
 def finite_number(value: Any) -> bool:
     """Only real, finite, float-representable JSON numbers are usable measurements."""
     if type(value) not in (int, float):

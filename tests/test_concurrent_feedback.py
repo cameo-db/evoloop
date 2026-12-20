@@ -29,6 +29,34 @@ class Feedback(Scratch):
             c.housekeeping(view_of(*batch, row(6, .6)))
             self.assertEqual(attempts, [0, 0])  # retry includes the previous, unprocessed batch
 
+    def test_cached_parents_are_context_without_triggering_an_analyst_call(self):
+        c = self.controller()
+        c.settings["harness"].update(level="standard", analyst_every=2)
+        c.settings["strategy"].update(mechanism="lineage")
+        c.settings["strategist"]["mode"] = "off"
+        cached = [dict(row(1, .81, purpose="baseline"), charge=0.0),
+                  dict(row(2, .82, purpose="import"), charge=0.0)]
+        new = [row(3, .71, purpose="import"), row(4, .72)]
+        with patch.object(c.pool, "submit") as submit:
+            c.housekeeping(view_of(*cached))
+            c.housekeeping(view_of(*cached, new[0]))
+            submit.assert_not_called()
+            c.housekeeping(view_of(*cached, *new))
+            submit.assert_called_once()
+            fn, *args = submit.call_args.args
+            self.assertIs(fn, audit.analyse)
+            with patch.object(c.agents, "call", return_value={"lessons": []}) as backend:
+                self.assertTrue(fn(*args))
+            context = backend.call_args.args[1]
+            self.assertEqual([r["run"] for r in context["results"]], ["R3", "R4"])
+            self.assertEqual([r["run"] for r in context["leaderboard"] if r.get("cached")], ["R2", "R1"])
+            # The persisted cursor still indexes every ended result from the previous release.
+            self.assertEqual(c.state["analysed"], 4)
+            with patch.object(c.agents, "call", return_value={"lessons": []}) as backend:
+                old = view_of(*cached, *new, row(5, .73))
+                audit.analyse(c.store, c.agents, c.designer, old, c.settings, 4)
+            self.assertEqual([r["run"] for r in backend.call_args.args[1]["results"]], ["R5"])
+
     def test_parallel_job_does_not_change_reference(self):
         baseline = row(1, .6, purpose="baseline")
         contender = row(2, .8)

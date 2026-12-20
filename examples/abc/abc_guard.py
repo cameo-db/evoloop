@@ -27,11 +27,12 @@ class ABCGuard:
         self.samples = {}
         self._history = {}
 
-    def add_history(self, run_dir, data_path):
-        """Register successful formulas from a prior run after importing any intended seeds.
+    def add_history(self, run_dir, data_path, *, include_proposals=False):
+        """Register scored formulas and, optionally, every valid writer proposal.
 
-        Check the previous feature file row by row, then recompute samples with the
-        current trusted evaluator. Return the number of newly registered sources.
+        Import any intended seeds first. Check the previous feature file row by
+        row, then recompute samples with the current trusted evaluator. Return
+        the number of newly registered sources, including any new proposals.
         """
         from evoloop.store import Store, finite_number, read_json
 
@@ -47,8 +48,9 @@ class ABCGuard:
                     raise ValueError(f"Prior ABC feature differs: {name}")
 
         # Stage the entire run so a broken record cannot leave half its formulas active.
+        store = Store(str(run_dir))
         sources, samples = {}, {}
-        for run in Store(str(run_dir)).merged("runs").values():
+        for run in store.merged("runs").values():
             perf = run.get("performance") or {}
             if perf.get("status") != "done" or not finite_number(perf.get("score")):
                 continue
@@ -63,9 +65,47 @@ class ABCGuard:
                 continue
             sources[source] = f"{run_dir.name}/{cid}"
             samples[source] = self.vectors(source)[:, self.index]
+        if include_proposals:
+            for source, reference in self._writer_proposals(store, run_dir):
+                if source in self._history or source in sources:
+                    continue
+                try:
+                    samples[source] = self.vectors(source)[:, self.index]
+                except (SyntaxError, ValueError, ArithmeticError, RecursionError):
+                    continue  # Earlier writers may have suggested invalid formulas.
+                sources[source] = reference
         self.samples.update(samples)
         self._history.update(sources)
         return len(sources)
+
+    @staticmethod
+    def _writer_proposals(store, run_dir):
+        """Read complete numerator blocks in reply order. Never run saved code."""
+        from evoloop.store import read_json
+
+        for call in store.read("calls"):
+            if call.get("role") != "writer" or call.get("error"):
+                continue
+            aid = call.get("id")
+            if not isinstance(aid, str) or not re.fullmatch(r"A[0-9]+(?:_[A-Za-z0-9_-]+)?", aid):
+                continue
+            path = run_dir / "replies" / f"{aid}.json"
+            try:
+                reply = read_json(path)
+            except RecursionError:
+                continue  # Excessively nested JSON.
+            proposals = reply.get("proposals") if isinstance(reply, dict) else None
+            if not isinstance(proposals, list):
+                continue
+            for position, proposal in enumerate(proposals, 1):
+                if not isinstance(proposal, dict) or proposal.get("edits"):
+                    continue  # A diff needs its original parent and cannot be replayed here.
+                blocks = proposal.get("blocks")
+                if not isinstance(blocks, dict) or set(blocks) != {"numerator"}:
+                    continue
+                source = blocks["numerator"]
+                if isinstance(source, str) and source.strip():
+                    yield source, f"{run_dir.name}/replies/{path.name}#{position}"
 
     def vectors(self, source):
         rule = self.parse(source)
