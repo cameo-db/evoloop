@@ -129,6 +129,8 @@ def price_of(settings: Dict[str, Any], role: str) -> Optional[Dict[str, float]]:
     """A role's prices: the brief's `agents.prices`, else the built-in list of models."""
     from .model import catalog
     agents = settings["agents"]
+    if agents["backend"] in form.CLI_BACKENDS:
+        return None  # An account-backed CLI does not report a dollar price.
     mix = [m for m in agents.get("writer_mix") or [] if isinstance(m, dict) and m.get("model")] if role == "writer" else []
     if mix:      # several models write: the price of an average call, by their shares
         whole = sum(float(m.get("share") or 0) for m in mix) or 1.0
@@ -222,8 +224,8 @@ def other_models(brief: Dict[str, Any], folder: Optional[str], now: Dict[str, An
     """The same search with each of the current models for every role: what the choice of model does to the cost."""
     from .model import catalog
     settings = form.resolve(brief, folder=folder)[0]
-    if (settings["agents"].get("models") or {}):
-        return []      # roles are on different models already: a one-model comparison would mislead
+    if settings["agents"]["backend"] in form.CLI_BACKENDS or settings["agents"].get("models"):
+        return []      # API rates for a single model would misrepresent these choices.
     out = ["", "The same search with another model for every role (agents.default_model; yours is %s):" % settings["agents"]["default_model"]]
     for model in catalog.OFFERED:
         variant = copy.deepcopy(brief)
@@ -251,8 +253,9 @@ def lines(brief: Dict[str, Any], folder: Optional[str] = None) -> List[str]:
         return []
     if settings["agents"]["backend"] == "stub":
         return ["", "What the agents will cost: nothing. The backend is the stub, which makes no model call."]
-    if settings["agents"]["backend"] == "codex_cli":
-        return ["", "Codex CLI uses the signed-in account. Usage is limited by call count. Dollar cost is unavailable."]
+    backend = settings["agents"]["backend"]
+    if backend in form.CLI_BACKENDS:
+        return ["", f"{form.CLI_NAMES[backend]} uses the signed-in account. Usage is limited by call count. Dollar cost is unavailable."]
     now = estimate(settings, folder)
     out = ["", "What the agents will cost (an estimate, for %s designs):" % settings["budget"]["evaluations"]]
     picks = chosen(settings)

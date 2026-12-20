@@ -1,7 +1,10 @@
 # Budget and cost
 
 Set separate limits for evaluations and agent usage. You can raise either limit during a search.
-[Codex CLI](models.md#codex-cli) requires a call cap and leaves the dollar cost unknown.
+[Codex CLI](models.md#codex-cli) and [Antigravity CLI](models.md#antigravity-cli) require a positive
+`budget.model_calls` shared across roles. Leave `budget.model_dollars` unset. The CLIs report
+token usage without a dollar price. Failed replies count toward the cap. Account quota refusals
+release the reserved call.
 
 | Budget | Setting | When it runs out |
 |---|---|---|
@@ -54,9 +57,10 @@ the tokens they spend reasoning are not counted.
 evoloop estimate mysearch --name r1
 ```
 
-Once a role has made a few calls, its real cost per call replaces the guess and the rest of the search
-is projected from that. `evoloop status` and the report show the spend so far, the cost per design over
-the last twenty, and the total the search is heading for.
+With Codex CLI or Antigravity CLI, this command shows the calls used and the number remaining.
+For backends that report prices, the measured cost per call replaces the estimate after a few calls.
+`evoloop status` and the report show the spend so far, the cost per design over the last twenty,
+and the total the search is heading for.
 
 ## The spend cap
 

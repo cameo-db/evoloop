@@ -112,7 +112,8 @@ def snapshot(controller: Any, view: View, reason: Optional[str] = None) -> Dict[
                      "run_type": settings["run"]["type"], "space": settings["space"]["preset"]},
         "shares_now": {k: round(v, 3) for k, v in schedule.shares(view, settings).items()},
         "returns_by_mode": {m: {k: round(v, 2) for k, v in row.items()} for m, row in schedule.credit(view, float(settings["schedule"]["founder_credit"])).items()},
-        "agents": {"dollars": None if settings["agents"]["backend"] == "codex_cli" else round(controller.agents.dollars, 4),
+        "agents": {"backend": settings["agents"]["backend"],
+                   "dollars": None if settings["agents"]["backend"] in form.CLI_BACKENDS else round(controller.agents.dollars, 4),
                    "calls": controller.agents.count, "cap_calls": settings["budget"]["model_calls"],
                    "cap_dollars": settings["budget"]["model_dollars"], "blocked": blocked,
                    "calls_without_a_cost": controller.agents.unpriced},
@@ -167,10 +168,10 @@ def lines(controller: Any, view: View, reason: Optional[str] = None) -> List[str
     out.append("State: %s. Evaluations spent: %s of %s. Agent spend: $%.2f over %d calls." % (
         reason or "running", snap["budget"]["spent"], snap["budget"]["evaluations"], controller.agents.dollars,
         controller.agents.count))
-    if settings["agents"]["backend"] == "codex_cli":
-        out[-1] = "%s. Evaluations used %s of %s. Codex calls used %s of %s. Dollar cost unavailable." % (
+    if settings["agents"]["backend"] in form.CLI_BACKENDS:
+        out[-1] = "%s. Evaluations used %s of %s. %s calls used %s of %s. Dollar cost unavailable." % (
             reason or "Running", snap["budget"]["spent"], snap["budget"]["evaluations"],
-            controller.agents.count, settings["budget"]["model_calls"])
+            form.CLI_NAMES[settings["agents"]["backend"]], controller.agents.count, settings["budget"]["model_calls"])
     if snap.get("warm_start"):
         out.append(study.warm_summary(snap["warm_start"]))
         if snap["best"]:
@@ -193,7 +194,7 @@ def lines(controller: Any, view: View, reason: Optional[str] = None) -> List[str
     out += table([dict(mode=m, **row) for m, row in snap["returns_by_mode"].items()])
     card = audit.scorecard(store, view, float(settings["schedule"]["founder_credit"]))
     out += ["", "## By kind of move", ""] + table([dict(move=m, **row) for m, row in card["by_move"].items()])
-    out += ["", "## Agents", ""] + table([dict(role=r, calls=row["calls"], dollars="unknown" if settings["agents"]["backend"] == "codex_cli" else round(row["dollars"], 4),
+    out += ["", "## Agents", ""] + table([dict(role=r, calls=row["calls"], dollars="unknown" if settings["agents"]["backend"] in form.CLI_BACKENDS else round(row["dollars"], 4),
                                                seconds=round(row["seconds"], 1), failed=row["failed"])
                                           for r, row in card["spend"].items()])
     if card.get("writer"):
@@ -202,7 +203,7 @@ def lines(controller: Any, view: View, reason: Optional[str] = None) -> List[str
     if card.get("coordinator"):
         out += ["", "Coordinator: %d choices, %d of them a departure from what the schedule alone would have chosen." % (
             card["coordinator"]["choices"], card["coordinator"]["departed_from_the_schedule"])]
-    if controller.agents.unpriced and settings["agents"]["backend"] != "codex_cli":
+    if controller.agents.unpriced and settings["agents"]["backend"] not in form.CLI_BACKENDS:
         out += ["", "WARNING: %d agent calls came back with no cost; the spend figure above leaves them out." %
                 controller.agents.unpriced]
     ledger = [e for e in store.merged_list("ledger") if e.get("kind") in ("init", "set", "note", "stop", "period", "withdraw", "review", "skill",

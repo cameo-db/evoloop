@@ -22,7 +22,7 @@ from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
 from . import form
-from .model.base import BudgetExceeded, ModelClient, ModelError, QuotaExhausted, StubBackend, validate
+from .model.base import BackendUnavailable, BudgetExceeded, ModelClient, ModelError, QuotaExhausted, make_backend, validate
 from .store import Store, write_json
 
 CORE = """You are one role inside evoloop, a system that improves a project by evolutionary search. The project \
@@ -234,7 +234,8 @@ class _BackendConfig:
     def model(self) -> Any:
         a = self.holder["settings"]["agents"]
         return SimpleNamespace(call_timeout_seconds=a["call_timeout_seconds"], max_tokens=a["max_tokens"],
-                               prices=a.get("prices") or {}, backend=a["backend"], fallbacks=a.get("fallbacks") or "off")
+                               prices=a.get("prices") or {}, stub_module=a.get("stub_module"),
+                               backend=a["backend"], fallbacks=a.get("fallbacks") or "off")
 
     def picked(self, role: str, what: str) -> Any:
         """What was drawn for this call from `agents.writer_mix`, if anything (each call runs in its own thread)."""
@@ -269,24 +270,10 @@ class Agents:
         self.unpriced = sum(c.get("cost_usd") is None for c in used) if settings["agents"]["backend"] != "stub" else 0
         self.tag = tag   # set for calls made outside the controller (the `steer` command), so ids cannot collide
         a = settings["agents"]
-        cfg = _BackendConfig(self.holder, folder)
         if backend is None:
-            if a["backend"] == "stub":
-                path = a.get("stub_module")
-                if path:
-                    backend = StubBackend(path if os.path.isabs(path) else os.path.join(folder, path))
-                else:
-                    from .stub import GenericStub
-                    backend = StubBackend(None, module=GenericStub())
-            elif a["backend"] == "codex_cli":
-                from .model.codex_cli import CodexCLIBackend
-                backend = CodexCLIBackend(cfg)
-            elif a["backend"] == "anthropic_api":
-                from .model.anthropic_api import AnthropicBackend
-                backend = AnthropicBackend(cfg)
-            else:
-                from .model.claude_code import ClaudeCodeBackend
-                backend = ClaudeCodeBackend(cfg)
+            if a["backend"] not in form.CHOICES["agents.backend"]:
+                raise form.BriefError("Choose agents.backend and confirm the brief before starting a search.")
+            backend = make_backend(_BackendConfig(self.holder, folder))
         # No retry loop on refused calls: a refusal for the account's limit pauses every call until it resets.
         self.client = ModelClient(backend, max_concurrent=int(a["max_concurrent_calls"]), max_calls=None,
                                   calls_used=self.count, max_retries=int(a["max_retries"]))
@@ -297,7 +284,7 @@ class Agents:
 
     def available(self) -> Optional[str]:
         """Why no call can be made now, or None."""
-        fault = form.codex_fault(self.holder["settings"])
+        fault = self.client.unavailable or form.cli_fault(self.holder["settings"])
         if fault:
             return fault
         budget = self.holder["settings"]["budget"]
@@ -338,8 +325,8 @@ class Agents:
         if why:
             raise AgentsUnavailable(why)
         settings = self.holder["settings"]
-        if settings["agents"]["backend"] == "codex_cli" and role not in ("writer", "analyst", "strategist"):
-            raise AgentsUnavailable("codex_cli does not support the %s role" % role)
+        if settings["agents"]["backend"] in form.CLI_BACKENDS and role not in ("writer", "analyst", "strategist"):
+            raise AgentsUnavailable("%s does not support the %s role" % (settings["agents"]["backend"], role))
         notes = [n for n in settings.get("notes") or [] if not n.get("roles") or role in n["roles"]]
         if notes and role != "translator":
             # What the person wrote and what the strategist wrote are shown apart: one is an instruction, the other advice.
@@ -354,7 +341,7 @@ class Agents:
         told = skills.guidance(settings.get("_skill"), role, context.get("budget_used")) if role not in ("translator", "assessor") else None
         if told:     # what kind of optimization this is, and what that asks of this role
             context = dict(context, skill=told)
-        if settings["agents"]["backend"] == "codex_cli" and role in ("analyst", "strategist"):
+        if settings["agents"]["backend"] in form.CLI_BACKENDS and role in ("analyst", "strategist"):
             # Advice must respect the same grammar and input restrictions as the writer.
             try:
                 with open(os.path.join(self.folder, "task.md"), encoding="utf-8") as task_file:
@@ -394,7 +381,7 @@ class Agents:
             faults = validate(output, SCHEMAS[role])
             if faults:
                 raise ModelError("the reply does not fit the role's format: %s" % "; ".join(faults[:3]))
-        except (QuotaExhausted, BudgetExceeded) as exc:
+        except (BackendUnavailable, QuotaExhausted, BudgetExceeded) as exc:
             with self.lock:
                 self.count -= 1
                 if drawn:

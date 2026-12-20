@@ -344,7 +344,7 @@ Set with `agents.default_model`.
 | `claude-sonnet-4-6` | Claude Sonnet 4.6. $3 in, $15 out per million tokens. Effort: low, medium, high, max (its own default: high). |
 | `claude-haiku-4-5` | Claude Haiku 4.5. $1 in, $5 out per million tokens. Effort: none. Takes no effort setting. |
 
-The default is `claude-opus-5-5` for every role; `agents.models` sets a model per role. Any other model id can be given: it is then priced only if you give `agents.prices`. Prices are Anthropic's first-party API rates as of 2026-11-03 and may have changed; a price in `agents.prices` always wins.
+Claude Code and the Anthropic API default to `claude-opus-5-5`. Codex CLI and Antigravity CLI choose their own model unless you set `agents.default_model` or `agents.models` for a role. Codex CLI and Antigravity CLI use a call cap and report no dollar price. The list gives Anthropic API rates as of 2026-11-03. To override them or price an unlisted API model, set `agents.prices`.
 
 ## Effort
 

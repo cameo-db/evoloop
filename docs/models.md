@@ -14,23 +14,55 @@ budget:
   model_calls: 20
 ```
 
-Choose a positive call limit for the whole search. The CLI reports token counts without a dollar
-price, so leave `budget.model_dollars` unset. Failed responses count toward the limit. An account
-quota refusal pauses calls and releases the reservation. To select a model, set
-`agents.default_model` to its CLI name. The default `codex-default` leaves model selection to the CLI.
+The default `codex-default` lets the CLI select the model. To choose a model, set
+`agents.default_model` to its CLI name. Each call runs `codex exec` in an ephemeral, read-only
+session with a JSON output schema. See [call limits and roles](#call-limits-and-roles).
 
-The writer can propose full replacements for one or more blocks. The analyst can record lessons
-and the strategist can keep the course or suggest a direction. Use harnessed or guided autonomy.
-The controller schedules work in code and disables scheduled reviews and fallback models by default.
-Agent coordination, assessor reviews, translation of free-form steering commands and diff edits
-are unavailable with this backend. You can still steer a run with explicit settings and notes.
+## Antigravity CLI
 
-Each call runs `codex exec` in an ephemeral, read-only session with a JSON output schema.
-The prompt includes project context and can contain source code, results and notes.
-The evaluator runs generated code separately under the configured job runner. Use an isolated
-evaluation environment for untrusted code.
+Install the [Antigravity CLI](https://antigravity.google/docs/cli/reference/) separately on the machine
+running the controller. Make sure `agy` is on its `PATH`. Sign in with `agy login` and verify the
+account with `agy login --status`. EvoLoop checks login before the first call.
+
+Select this backend explicitly in the brief. This example allows 20 calls across all roles.
+
+```yaml
+agents:
+  backend: antigravity_cli
+budget:
+  model_calls: 20
+```
+
+The defaults `antigravity-default` and `model_default` let the CLI choose the model and reasoning
+effort, including for the writer. To override them, check `agy models` and set `agents.default_model`
+and `agents.effort` to a supported combination.
+
+Each call uses [headless mode](https://antigravity.google/docs/cli/headless/) in a fresh temporary
+directory. EvoLoop passes the prompt through standard input and validates the final structured reply.
+It sets session permissions to deny file reads and writes, URL access, shell commands and MCP tools.
+The prompt sent to the provider can include source code, results and notes. Use a trusted CLI profile
+because global hooks may still run and conversation history may persist.
+
+The command-line flags were checked with `agy` 1.6.1. The integration tests simulate model replies
+and require no live account.
+
+## Call limits and roles
+
+For Codex CLI and Antigravity CLI, set a positive `budget.model_calls` for the whole search and
+leave `budget.model_dollars` unset. Both report token usage without a dollar price. Failed replies
+count toward the cap. Account quota refusals pause calls and release the reservation.
+
+Choose harnessed or guided autonomy. The writer returns full block replacements, the analyst records
+lessons and the strategist can stay the course or suggest a direction. The controller schedules
+work in code. These backends disable fallback models, diff edits, assessor reviews and free-form
+steering commands. You can still steer a run with explicit settings and notes.
+
+Both providers receive project context. The evaluator runs generated code separately under the
+configured job runner. Use an isolated evaluation environment for untrusted code.
 
 ## Defaults
+
+These defaults apply to Claude Code and the Anthropic API.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -39,9 +71,6 @@ evaluation environment for untrusted code.
 | `agents.effort` | `medium` | how hard the model reasons, for every role |
 | `agents.efforts` | `{writer: high}` | an effort for one role, over the default |
 | `agents.fallbacks` | `default` | a request the model declines is answered by another model, where the API offers that |
-
-So out of the box every role runs on Claude Opus 5.5; the writer, whose designs are where judgment
-matters most, at high effort, and the analyst, strategist, coordinator and assessor at medium.
 
 `evoloop plan` shows the model and effort of each role beside what it is likely to cost, and what the
 same search would cost on each current model.
@@ -159,6 +188,7 @@ you use for setup. [Extending evoloop](extending.md) explains how to add another
 | `anthropic_api` | the Messages API's `model`, and `output_config.effort` | tokens in the reply, times your price or the list's |
 | `claude_code` | `claude --print --model ... --effort ...` | the cost the command reports |
 | `codex_cli` | `codex exec` with structured output | [call count only](#codex-cli) |
+| `antigravity_cli` | `agy` with a JSON schema and streamed input and output | [call count only](#antigravity-cli) |
 | `stub` | not used | nothing: no model call is made |
 
 With `agents.fallbacks: default`, on the models where the API offers it, a request the model declines

@@ -11,8 +11,9 @@ learn the commands.
 - A coding agent that can read files and run commands: [Claude Code](https://claude.com/claude-code),
   Codex, Gemini or another. [Which coding agent](#which-coding-agent) says how each finds its
   instructions.
-- An Anthropic API key, a Claude Code login or an authenticated [Codex CLI](models.md#codex-cli)
-  for live calls inside the search. The stub backend works offline.
+- For live calls, an Anthropic API key or a signed-in installation of Claude Code,
+  [Codex CLI](models.md#codex-cli) or [Antigravity CLI](models.md#antigravity-cli)
+  on the controller machine. The stub backend works offline.
 - Somewhere to run it: a workstation or a Slurm cluster.
 
 ## Start
@@ -38,7 +39,7 @@ Two kinds of agent are involved, and they are chosen separately.
 | | What it does | What it can be |
 |---|---|---|
 | The coding agent you talk to | sets the search up with you, launches it, reports on it, applies your feedback | any coding agent that can read files and run commands |
-| The agents inside the search | propose and analyze designs, with roles depending on the backend | [Codex CLI, Claude Code, or the Anthropic API](models.md#backends). Use the stub for offline tests. |
+| The agents inside the search | propose and analyze designs, with roles depending on the backend | [Antigravity CLI, Codex CLI, Claude Code or the Anthropic API](models.md#backends). Use the stub for offline tests. |
 
 The instructions for the coding agent are one file, [`AGENTS.md`](https://github.com/cameo-db/evoloop/blob/main/AGENTS.md),
 at the top of the repository. It tells the agent to put every setup question to you, to prove the
@@ -52,8 +53,10 @@ setup with a dry run, and to start nothing before you approve the plan.
 | any other | start by telling it: "Read AGENTS.md and follow it." |
 
 The commands in these pages are the same whichever agent runs them. Select the
-[backend](models.md#backends) separately. For Codex CLI, set `agents.backend: codex_cli`
-and give a positive `budget.model_calls` on the machine running the controller.
+[backend](models.md#backends) separately. For [Antigravity](models.md#antigravity-cli), install
+`agy` on the controller machine, run `agy login` and choose `agents.backend: antigravity_cli`.
+For [Codex](models.md#codex-cli), choose `agents.backend: codex_cli`. Both require a positive
+`budget.model_calls`.
 
 ## Your decisions
 
@@ -67,7 +70,7 @@ are the questions that matter most:
 3. Which metric is optimized, which other validation metrics are tracked, and which test evaluations
    are run on every design. Test results are recorded for you and never shown to the agents.
 4. What the data is, and how it is split into training, validation and test sets.
-5. How many evaluations to run and how to limit agent usage. Codex CLI uses a call cap.
+5. How many evaluations to run and how to limit agent usage. Codex CLI and Antigravity CLI use a call cap.
 6. Any hard limits, such as a largest model size.
 
 The remaining questions cover the training run (its length, early stopping, the baseline), where the

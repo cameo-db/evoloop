@@ -78,20 +78,20 @@ what it proposes.
 
 ## Models
 
-Every role runs on `claude-opus-5-5` at medium effort by default, and the writer at high effort. You
-can change the model for all roles (`agents.default_model`) or for one (`agents.models`), or
+You can change the model for all roles (`agents.default_model`) or for one (`agents.models`), or
 [share the writing between several models](moves.md#writer-model-mix).
 [Models and prices](models.md)
 
 Choose `agents.backend` independently of the [coding agent that sets up the search](get-started.md#which-coding-agent).
-The Anthropic API and Claude Code support all roles. [Codex CLI](models.md#codex-cli) supports the
-writer, analyst and a limited strategist. Choose `stub` for an offline dry run.
+The Anthropic API and Claude Code support all roles. [Codex CLI](models.md#codex-cli) and
+[Antigravity CLI](models.md#antigravity-cli) support the writer, analyst and a strategist that
+can stay the course or suggest a direction. Choose `stub` for an offline dry run.
 
 ## Auditing
 
 Every call is recorded with what the agent was sent, what it forecast, and what happened. From that
-record the report builds a scorecard for each role, and the assessor reviews each role at the points
-you choose. [Audit the agents](auditing.md)
+record the report builds a scorecard for each role. Backends with an assessor can also review
+each role at the points you choose. [Audit the agents](auditing.md)
 
 ## Settings
 

@@ -95,9 +95,9 @@ have none and must be answered.
 | Where do the training jobs run? | Slurm if the machine has it, with the partition and QoS of your site file |
 | Should each design be its own job, or should one job hold all the GPUs? | one job per design, submitted as GPUs come free: [Getting GPUs](servers.md#getting-gpus) |
 | What time limit should each job ask for? | the limit of your site file, else two days; a short limit starts sooner once the evaluator resumes |
-| How are the agents called? | Claude Code or the Anthropic API when detected, otherwise the offline stub. You can also select [Codex CLI](models.md#codex-cli). |
+| How are the agents called? | Claude Code or the Anthropic API when detected, otherwise the offline stub. You can also select [Codex CLI](models.md#codex-cli) or [Antigravity CLI](models.md#antigravity-cli). |
 | Which model should the agents run on, and how hard should it reason? | [Models and prices](models.md) |
-| How is agent usage limited? | a dollar cap for Claude or a required call cap for Codex CLI |
+| How is agent usage limited? | a dollar cap for Claude or a required call cap for Codex CLI and Antigravity CLI |
 | When should the agents be reviewed? | halfway and at the end: [Audit the agents](auditing.md) |
 
 The suggestions are starting points for someone who says nothing. Replace them where you know the

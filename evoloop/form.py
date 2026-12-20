@@ -25,6 +25,9 @@ import yaml
 from .store import finite_number
 
 EMPTY = (None, "", "TODO")
+# Structured CLI providers share role restrictions and use a call cap in place of a dollar budget.
+CLI_NAMES = {"codex_cli": "Codex CLI", "antigravity_cli": "Antigravity CLI"}
+CLI_BACKENDS = tuple(CLI_NAMES)
 MODES = ("new", "novel", "cross", "local")
 MECHANISMS = ("lineage", "archive", "tournament", "pareto", "greedy")
 CROSS_KINDS = ("block_swap", "graft", "hybrid")
@@ -134,7 +137,7 @@ REQUIRED: Dict[str, Tuple[str, str]] = {
     "baseline.mode": ("Should the baseline be trained inside the search (train), imported from a finished fit "
                       "(import), or skipped (skip)?", "It is the reference every gain is measured against."),
     "compute.gpus": ("How many models may train at once?", "The number of jobs kept running."),
-    "agents.backend": ("Which agent backend: codex_cli, anthropic_api, claude_code, or stub (no cost, for a dry run)?",
+    "agents.backend": ("Which agent backend: codex_cli, antigravity_cli, anthropic_api, claude_code, or stub (no cost, for a dry run)?",
                        "Decides who writes the designs and what it costs."),
     "budget.model_dollars": ("What is the most the agents may cost, in dollars (0 for a stub run)?",
                              "The run stops asking agents when it is reached."),
@@ -142,7 +145,8 @@ REQUIRED: Dict[str, Tuple[str, str]] = {
 
 CHOICES = {"objective.direction": ("maximize", "minimize"), "strategy.mechanism": MECHANISMS, "harness.level": HARNESS,
            "harness.coordinator": ("code", "agent"), "space.preset": SPACES, "baseline.mode": ("train", "import", "skip"),
-           "compute.scheduler": ("local", "slurm"), "compute.allocation": ("per_design", "block"), "agents.backend": ("stub", "anthropic_api", "claude_code", "codex_cli"),
+           "compute.scheduler": ("local", "slurm"), "compute.allocation": ("per_design", "block"),
+           "agents.backend": ("stub", "anthropic_api", "claude_code", *CLI_BACKENDS),
            "evaluation.on_length_change": ("auto", "continue", "rerun", "compare_anyway"),
            "variation.settings_by": ("agent", "sampler", "tpe"), "strategist.mode": ("off", "advise", "act"),
            "variation.edit_format": ("full", "diff"), "variation.approaches": ("off", "fixed", "evolve"),
@@ -373,10 +377,13 @@ def resolve(brief: Dict[str, Any], ledger: Optional[List[Dict[str, Any]]] = None
     for entry in changes:
         if entry["key"] == "agents.backend":
             backend = entry["value"]
-    if backend == "codex_cli":
-        lay({"agents": {"default_model": "codex-default", "fallbacks": "off"},
-             "audit": {"reviews": "none"}, "variation": {"edit_format": "full"},
-             "harness": {"coordinator": "code", "conductor": "code"}}, "Codex CLI")
+    if backend in CLI_BACKENDS:
+        defaults: Dict[str, Any] = {"default_model": "codex-default", "fallbacks": "off"}
+        if backend == "antigravity_cli":
+            # Let the selected model choose its effort, including for writers.
+            defaults.update(default_model="antigravity-default", effort="model_default", efforts={})
+        lay({"agents": defaults, "audit": {"reviews": "none"}, "variation": {"edit_format": "full"},
+             "harness": {"coordinator": "code", "conductor": "code"}}, CLI_NAMES[backend])
     for path, value in stated.items():
         place(path, value, "brief")
     for entry in changes:
@@ -405,9 +412,9 @@ def questions(brief: Dict[str, Any], everything: bool = False) -> List[Dict[str,
     stated = given(brief)
     out = []
     for path, (question, why) in REQUIRED.items():
-        if path == "budget.model_dollars" and stated.get("agents.backend") == "codex_cli":
+        if path == "budget.model_dollars" and stated.get("agents.backend") in CLI_BACKENDS:
             if not stated.get("budget.model_calls"):
-                out.append({"field": "budget.model_calls", "question": "How many total Codex calls are allowed?",
+                out.append({"field": "budget.model_calls", "question": "How many total agent calls are allowed?",
                             "why": "The CLI reports usage without a dollar price.", "required": True, "choices": []})
             continue
         if path == "budget.model_dollars" and stated.get("agents.backend") == "stub":
@@ -422,7 +429,7 @@ def questions(brief: Dict[str, Any], everything: bool = False) -> List[Dict[str,
     if everything:
         settings, sources = resolve(brief)
         for path, value in flatten({k: v for k, v in settings.items() if not k.startswith("_") and k != "notes"}).items():
-            if path == "budget.model_calls" and stated.get("agents.backend") == "codex_cli":
+            if path == "budget.model_calls" and stated.get("agents.backend") in CLI_BACKENDS:
                 continue  # already asked as the required cap
             if path not in stated and path not in REQUIRED:
                 from .menu import FIELDS   # the one place the explanations live
@@ -591,27 +598,31 @@ def check_phases(value: Any) -> Optional[str]:
     return None
 
 
-def codex_fault(settings: Dict[str, Any]) -> Optional[str]:
+def cli_fault(settings: Dict[str, Any]) -> Optional[str]:
     """Check the effective configuration at confirmation and before reserving a call."""
-    if settings["agents"]["backend"] != "codex_cli":
+    backend = settings["agents"]["backend"]
+    if backend not in CLI_BACKENDS:
         return None
     budget = settings["budget"]
     if type(budget.get("model_calls")) is not int or budget["model_calls"] < 1:
-        return "codex_cli requires a positive integer budget.model_calls"
+        return f"{backend} requires a positive integer budget.model_calls"
     if budget.get("model_dollars") is not None:
-        return "codex_cli cannot enforce budget.model_dollars. Remove it and set budget.model_calls"
+        return f"{backend} cannot enforce budget.model_dollars. Remove it and set budget.model_calls"
     if settings["harness"]["autonomy"] == "agentic":
-        return "codex_cli supports harnessed or guided autonomy"
+        return f"{backend} supports harnessed or guided autonomy"
     for key in ("coordinator", "conductor"):
         if settings["harness"][key] != "code":
-            return "codex_cli requires harness.%s set to code" % key
+            return f"{backend} requires harness.{key} set to code"
     if settings["variation"]["edit_format"] != "full":
-        return "codex_cli requires variation.edit_format set to full"
+        return f"{backend} requires variation.edit_format set to full"
     if review_points(settings):
-        return "codex_cli has no assessor. Set audit.reviews to none"
+        return f"{backend} has no assessor. Set audit.reviews to none"
     if settings["agents"]["fallbacks"] != "off":
-        return "codex_cli requires agents.fallbacks set to off"
+        return f"{backend} requires agents.fallbacks set to off"
     return None
+
+
+codex_fault = cli_fault  # Compatibility for callers of the original Codex-specific check.
 
 
 def problems(brief: Dict[str, Any]) -> List[str]:
@@ -648,7 +659,7 @@ def warnings(settings: Dict[str, Any]) -> List[str]:
     if suggested and suggested != mech:
         out.append("for %s evaluations the guidance suggests the %s strategy; this run uses %s" % (label, suggested, mech))
     agents = settings["agents"]
-    if agents["backend"] not in (None, "stub"):
+    if agents["backend"] in ("anthropic_api", "claude_code"):
         from .model import catalog
         roles = ("writer", "analyst", "coordinator", "strategist", "assessor", "translator")
         models = {role: (agents.get("models") or {}).get(role) or agents.get("default_model") for role in roles}
@@ -713,7 +724,7 @@ def confirm(folder: str, name: str) -> Dict[str, Any]:
     if faults:
         raise BriefError("; ".join(faults))
     settings = resolve(brief, folder=folder)[0]
-    fault = codex_fault(settings)
+    fault = cli_fault(settings)
     if fault:
         raise BriefError(fault)
     if settings.get("_skill_fault"):       # the files this search would read, checked now and not at the first run
@@ -782,8 +793,8 @@ def at_a_glance(settings: Dict[str, Any]) -> List[str]:
         out.append("  Designs:         written by %s; settings moves by %s" % ("an agent" if writes else "code", moves))
     backend = settings["agents"]["backend"]
     active = ["%s (about %d calls)" % (role, round(n[1])) for role, n in calls.items() if n[1] >= 0.5]
-    if backend == "codex_cli" and active:
-        active[0] = "Codex CLI " + active[0]
+    if backend in CLI_BACKENDS and active:
+        active[0] = CLI_NAMES[backend] + " " + active[0]
     if backend == "stub":
         out.append("  Agents:          the stub backend (scripted, no cost)%s" % (
             "; roles: " + ", ".join(active) if active else "; no role is called"))
@@ -825,8 +836,8 @@ def at_a_glance(settings: Dict[str, Any]) -> List[str]:
         out.append("  Early stopping:  none")
     money = settings["budget"]["model_dollars"]
     cap = "; agents capped at $%s" % money if money not in (None, "") else "; no cap on agent spend"
-    if backend == "codex_cli":
-        cap = ", up to %s Codex calls" % (settings["budget"]["model_calls"] or "?")
+    if backend in CLI_BACKENDS:
+        cap = ", up to %s %s calls" % (settings["budget"]["model_calls"] or "?", CLI_NAMES[backend])
     out.append("  Budget:          %s evaluations of %s %s%s" % (
         settings["budget"]["evaluations"], settings["evaluation"]["allowance"], settings["evaluation"]["allowance_unit"], cap))
     if settings.get("limits"):
@@ -860,7 +871,7 @@ def plan_lines(brief: Dict[str, Any], star: Optional[str] = None, folder: Option
                 for row in skills.state(settings["run"].get("skill") or settings["_skill"].get("parts") or [], folder) if row["file"]]
         out.append("  Edit a file to change what the skill sets or tells the agents; this plan then shows the effect.")
     notes = warnings(settings)
-    fault = codex_fault(settings)
+    fault = cli_fault(settings)
     if fault:
         notes.append(fault)
     moved = skills_changed(brief, folder)

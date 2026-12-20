@@ -12,7 +12,7 @@ import os
 import time
 from typing import Any, Dict, List, Optional
 
-from . import space
+from . import form, space
 from .agents import spend
 from .store import ENDED, View, cached_score, evaluation_count, finite_number, write_json
 
@@ -108,7 +108,7 @@ def build(controller: Any, view: View) -> Dict[str, Any]:
                        "metrics": tracked(s) or NOT},
         "environment": environment,
         "search": {"method": method, "budget": {"evaluations": s["budget"]["evaluations"], "spent": controller.spent(view),
-                                                 "agent_dollars": NOT if s["agents"]["backend"] == "codex_cli" else round(sum(r["dollars"] for r in spend(store).values()), 4)},
+                                                 "agent_dollars": NOT if s["agents"]["backend"] in form.CLI_BACKENDS else round(sum(r["dollars"] for r in spend(store).values()), 4)},
                    "lineages": [{"id": l["id"], "name": l["id"], "family": or_not(l["family"]), "parents": l["parents"]}
                                 for l in lineages.values()]},
         "conclusions": {"best_run": view.evaluation_of(best["id"])["id"] if best else NOT,

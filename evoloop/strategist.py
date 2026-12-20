@@ -91,7 +91,7 @@ def spending(store: Store, agents: Agents, view: View, settings: Dict[str, Any])
     out: Dict[str, Any] = {"dollars": round(agents.dollars, 4), "cap": cap, "calls": agents.count,
                            "designs_written": len(written), "designs_scored": designs_ever(view),
                            "by_role": {r: round(row["dollars"], 4) for r, row in spend(store).items()}}
-    if settings["agents"]["backend"] == "codex_cli":
+    if settings["agents"]["backend"] in form.CLI_BACKENDS:
         out.update(dollars=None, by_role={r: None for r in out["by_role"]})
         return out
     if len(written) >= 5 and agents.dollars > 0:
@@ -178,7 +178,7 @@ def meet(store: Store, agents: Agents, view: View, settings: Dict[str, Any], why
     try:
         context = {"objective": settings["objective"], "facts": facts(store, agents, view, settings, why),
                    "menu": menu(settings), "forecast_horizon": horizon}
-        if settings["agents"]["backend"] == "codex_cli":
+        if settings["agents"]["backend"] in form.CLI_BACKENDS:
             context["leading_changes"] = [{"candidate": c["id"], "score": view.display(c["value"]),
                                             "change": view.run_of(c["id"])["history"].get("change_summary")}
                                            for c in view.scored()[:6]]

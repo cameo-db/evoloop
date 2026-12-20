@@ -84,9 +84,10 @@ MODELS = {model: "%s. $%g in, $%g out per million tokens. Effort: %s%s.%s" % (
     " (its own default: %s)" % info["own_default"] if info["own_default"] else "",
     " " + info["note"][0].upper() + info["note"][1:] + "." if info["note"] else "")
     for model, info in _catalog.MODELS.items()}
-MODELS_NOTE = ("The default is `claude-opus-5-5` for every role; `agents.models` sets a model per role. Any other model id can "
-               "be given: it is then priced only if you give `agents.prices`. Prices are Anthropic's first-party API rates as "
-               "of %s and may have changed; a price in `agents.prices` always wins." % _catalog.AS_OF)
+MODELS_NOTE = ("Claude Code and the Anthropic API default to `claude-opus-5-5`. Codex CLI and Antigravity CLI "
+               "choose their own model unless you set `agents.default_model` or `agents.models` for a role. "
+               "Codex CLI and Antigravity CLI use a call cap and report no dollar price. The list gives Anthropic API rates as of %s. "
+               "To override them or price an unlisted API model, set `agents.prices`." % _catalog.AS_OF)
 EFFORT = {
     "low": "The least reasoning and the fewest tokens. For simple, high-volume calls.",
     "medium": "The default for every role but the writer: a cost-saving step where quality holds.",
@@ -243,8 +244,8 @@ FIELDS: Dict[str, str] = {
     "evaluation.quick_check": "A command that tests a design in seconds. A design that fails it is not trained.",
     "evaluation.variables": "Environment variables passed to every job, e.g. {PATIENCE: 5}: the adapter's own knobs. A change begins a new period.",
     "budget.evaluations": "How many models may be trained in all.",
-    "budget.model_dollars": "The most the agents may cost. No call is made once it is reached.",
-    "budget.model_calls": "The maximum number of agent calls. Required for codex_cli, which reports no dollar cost.",
+    "budget.model_dollars": "The maximum spend for the Anthropic API or Claude Code. Leave unset for Codex CLI and Antigravity CLI.",
+    "budget.model_calls": "The maximum number of agent calls. Required for codex_cli and antigravity_cli. Neither reports a dollar cost.",
     "budget.wall_clock_hours": "After this long the search starts nothing more and ends when its jobs do.",
     "budget.max_uncounted_failures": "Failed or invalid designs that are not charged; beyond it each is charged.",
     "budget.max_uncounted_rejections": "Designs rejected for a limit that are not charged; beyond it each is charged.",
@@ -272,11 +273,11 @@ FIELDS: Dict[str, str] = {
     "run_command": "The command that trains one design, started in its working copy.",
     "audit.reviews": "When the assessor reviews the agents. See the review schedules, or give a list of shares.",
     "audit.review_roles": "`all`, or the list of roles to review.",
-    "agents.backend": "stub (no cost), anthropic_api, claude_code, or codex_cli.",
+    "agents.backend": "stub (no cost), anthropic_api, claude_code, codex_cli, or antigravity_cli.",
     "agents.stub_module": "With stub: a Python file with respond(role, context); empty for the built-in stub.",
-    "agents.default_model": "The model every role uses unless `agents.models` names another. For codex_cli the default is codex-default. See the models.",
-    "agents.effort": "How hard the model reasons, for every role: low, medium, high, xhigh, max, or model_default.",
-    "agents.efforts": "An effort per role, over `agents.effort`: {writer: high, analyst: low}.",
+    "agents.default_model": "The model every role uses unless `agents.models` names another. The defaults codex-default and antigravity-default leave the choice to the respective CLI.",
+    "agents.effort": "How hard the model reasons across roles. Choose low, medium, high, xhigh, max, or model_default. Antigravity CLI uses model_default unless overridden.",
+    "agents.efforts": "Overrides `agents.effort` per role. Antigravity CLI starts with no overrides.",
     "agents.fallbacks": "default: where the model supports it, a request it declines is answered by another model in the same call. off: it is lost.",
     "agents.models": "A model per role: {writer: ..., analyst: ...}.",
     "agents.writer_mix": "Several models for the writers, by share of the calls: [{model: a, share: 0.8}, {model: b, share: 0.2}], each with an effort if wanted. The report compares their designs.",

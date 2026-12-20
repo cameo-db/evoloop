@@ -21,6 +21,10 @@ class ModelError(Exception):
     """The call failed in a way that retrying the same request will not fix."""
 
 
+class BackendUnavailable(ModelError):
+    """A provider prerequisite is missing. Resume after correcting it, without charging a call."""
+
+
 class TransientError(ModelError):
     """Rate limit, overload or network trouble; retried with backoff."""
 
@@ -122,6 +126,7 @@ class ModelClient:
         self.backoff_seconds = backoff_seconds
         self.paused_until = 0.0      # set by a spend/usage-limit refusal: no call is made before then
         self.pause_reason = ""
+        self.unavailable: Optional[str] = None
         self._slots = threading.Semaphore(max_concurrent)
         self._lock = threading.Lock()
 
@@ -146,6 +151,8 @@ class ModelClient:
                         time.strftime("%Y-%m-%d %H:%M", time.localtime(self.paused_until)), str(exc)[:200])
 
     def _check_pause(self) -> None:
+        if self.unavailable:
+            raise BackendUnavailable(self.unavailable)
         if self.paused_until > time.time():
             raise QuotaExhausted("agent calls are paused until %s: %s" % (
                 time.strftime("%Y-%m-%d %H:%M", time.localtime(self.paused_until)), self.pause_reason[:200]),
@@ -158,7 +165,7 @@ class ModelClient:
     def complete_with_usage(self, role: str, system: str, user: str, schema: Dict[str, Any],
                             context: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """One model call turned into a JSON object. `context` is the structured form of `user`;
-        the stub and Codex CLI backends read it."""
+        the stub and structured CLI backends read it."""
         attempt = 0
         with self._slots:
             # Waiters must see a refusal from a call that previously held this slot.
@@ -175,6 +182,11 @@ class ModelClient:
                             self._check_pause()
                     reply, usage = self.backend.call(role, system, user, schema, context)
                     break
+                except BackendUnavailable as exc:
+                    with self._lock:
+                        self.calls_used = max(0, self.calls_used - 1)
+                        self.unavailable = str(exc)
+                    raise
                 except QuotaExhausted as exc:   # refused by the account's limit: not charged, and pause
                     with self._lock:
                         self.calls_used = max(0, self.calls_used - 1)
@@ -229,7 +241,8 @@ class StubBackend:
         return reply, {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "model": "stub"}
 
 
-def make_client(cfg: Any, calls_used: int = 0) -> ModelClient:
+def make_backend(cfg: Any) -> Any:
+    """Build the configured provider for both standalone clients and the search controller."""
     backend_name = cfg.model.backend
     if backend_name == "stub":
         path = cfg.model.stub_module
@@ -241,12 +254,21 @@ def make_client(cfg: Any, calls_used: int = 0) -> ModelClient:
     elif backend_name == "codex_cli":
         from .codex_cli import CodexCLIBackend
         backend = CodexCLIBackend(cfg)
+    elif backend_name == "antigravity_cli":
+        from .antigravity_cli import AntigravityCLIBackend
+        backend = AntigravityCLIBackend(cfg)
     elif backend_name == "anthropic_api":
         from .anthropic_api import AnthropicBackend
         backend = AnthropicBackend(cfg)
-    else:
+    elif backend_name == "claude_code":
         from .claude_code import ClaudeCodeBackend
         backend = ClaudeCodeBackend(cfg)
-    return ModelClient(backend, max_concurrent=cfg.model.max_concurrent_calls,
+    else:
+        raise ModelError("Unknown model backend: %s" % backend_name)
+    return backend
+
+
+def make_client(cfg: Any, calls_used: int = 0) -> ModelClient:
+    return ModelClient(make_backend(cfg), max_concurrent=cfg.model.max_concurrent_calls,
                        max_calls=cfg.budget.max_model_calls, calls_used=calls_used,
                        max_retries=cfg.model.max_retries)

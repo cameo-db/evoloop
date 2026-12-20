@@ -248,8 +248,9 @@ agent then launches the search, reports on it, and turns your feedback into chan
 search. Every step is also a command you can run yourself.
 
 Training runs on a workstation or a Slurm cluster. You can choose the [agent backend](models.md#backends)
-independently of the coding agent you use for setup. Choose the Anthropic API, Claude Code, or
-[Codex CLI](models.md#codex-cli) for live calls. The stub backend runs offline.
+independently of the coding agent you use for setup. Choose the Anthropic API, Claude Code,
+[Codex CLI](models.md#codex-cli) or [Antigravity CLI](models.md#antigravity-cli) for live calls.
+The stub backend runs offline.
 
 [Get started →](get-started.md) · [Monitor and steer a search →](steering.md) · [Budget and cost →](cost.md)
 

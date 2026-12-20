@@ -1214,7 +1214,7 @@ class Controller:
             why = "no rise in the best score for %d designs" % stuck
         # Outstanding writers and submitted jobs cannot be steered retroactively.
         # Require a full window of unreserved evaluations at meeting dispatch.
-        if self.settings["agents"]["backend"] == "codex_cli":
+        if self.settings["agents"]["backend"] in form.CLI_BACKENDS:
             unreserved = self.funded_slots(view) - len(view.in_flight()) - len(self.designing)
             if unreserved < int(s["horizon"]):
                 return
