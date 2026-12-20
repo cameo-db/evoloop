@@ -210,9 +210,13 @@ def lines(controller: Any, view: View, reason: Optional[str] = None) -> List[str
     decisions = [e for e in store.merged_list("ledger") if e.get("kind") == "decision"]
     if decisions:
         out += ["", "## The strategist", "",
-                "Each decision with what it expected and what followed over the next designs (the rise in the best "
-                "score, in noise floors). What followed is not proof of what the decision caused.", ""]
-        out += table([{"id": e["id"], "at": e.get("at_evaluations"), "action": e.get("action"),
+                "The forecast starts with the results available when the meeting began. The starting count includes "
+                "only full-length search designs in that period. A decision or approval can arrive later. "
+                "Gain shows how far the best score rose through the indicated run, in noise floors. "
+                "It does not establish what the decision caused.", ""]
+        out += table([{"id": e["id"], "decision at evaluation": e.get("at_evaluations"),
+                       "forecast after designs": (e.get("forecast_reference") or {}).get("designs"),
+                       "through run": (e.get("outcome") or {}).get("through"), "action": e.get("action"),
                        "args": json.dumps(e.get("args"), default=str)[:70], "status": e.get("status"),
                        "expected gain": (e.get("expects") or {}).get("gain"),
                        "gain that followed": (e.get("outcome") or {}).get("gain"),

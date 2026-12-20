@@ -938,10 +938,13 @@ class Controller:
                     self.agent_block = why
                 else:
                     self.refused += 1
+                    history = {"lineage": None, "mode": request.get("mode"), "move": request.get("move"),
+                               "call": request.get("call")}
+                    if request.get("_proposal_feedback"):
+                        history["proposal_feedback"] = request["_proposal_feedback"]
                     self.store.append("runs", {
                         "id": "R%d" % (len(view.runs) + 1), "candidate": None, "purpose": "not_run", "charge": 0.0,
-                        "period": view.period, "seed": None, "history": {"lineage": None, "mode": request.get("mode"),
-                                                                           "move": request.get("move"), "call": request.get("call")},
+                        "period": view.period, "seed": None, "history": history,
                         "performance": {"status": "not_run", "reason": why[:600]}})
             else:
                 self.refused = 0
@@ -955,6 +958,45 @@ class Controller:
         return view
 
     # --- housekeeping ----------------------------------------------------------------------------
+    @staticmethod
+    def _analysis_succeeded(future: concurrent.futures.Future) -> bool:
+        try:
+            return bool(future.result(timeout=0))
+        except Exception:
+            return False
+
+    def _retry_analysis(self, since: int) -> None:
+        # Retry a failed or cancelled batch only after a fresh result arrives.
+        self.state["analysis_failed_at"] = int(self.state["analysed"])
+        self.state["analysed"] = min(int(self.state["analysed"]), since)
+
+    def _finish_analysis(self, future: concurrent.futures.Future, since: int, timeout: Optional[float] = None) -> None:
+        """Keep a failed batch available, even when the worker outlives the controller."""
+        if timeout is not None and not future.done():
+            _, pending = concurrent.futures.wait([future], timeout=timeout)
+            if pending and not future.cancel() and not future.done():
+                # Only the controller writes its cursor. A late worker records a receipt
+                # so a restart can distinguish a failed call from already written lessons.
+                token = str(time.time_ns())
+                agent = self.settings["agents"]
+                deadline = time.time() + float(agent["call_timeout_seconds"]) * (1 + int(agent["max_retries"])) + 60
+                self.state["pending_analysis"] = {"id": token, "since": since, "deadline": deadline}
+                future.add_done_callback(lambda done: self.store.append(
+                    "analysis_receipts", {"id": token, "success": self._analysis_succeeded(done)}))
+                return
+        if not self._analysis_succeeded(future):
+            self._retry_analysis(since)
+
+    def _resume_analysis(self) -> None:
+        pending = self.state.get("pending_analysis")
+        if pending:
+            receipt = self.store.merged("analysis_receipts").get(pending["id"])
+            if not receipt and time.time() < pending["deadline"]:
+                return  # A previous worker may still write its lessons. Other roles continue.
+            del self.state["pending_analysis"]
+            if not receipt or not receipt.get("success"):
+                self._retry_analysis(pending["since"])
+
     def housekeeping(self, view: View) -> None:
         # Test each future once. A second done() check during filtering can
         # discard a reply that completed between those two observations.
@@ -963,14 +1005,7 @@ class Controller:
             if kind == "strategist" or not future.done():
                 pending_side.append((kind, future, since))
             elif kind == "analyst":
-                try:
-                    done = future.result()
-                except Exception:
-                    done = False
-                if not done:   # the call failed: those results are shown again at the next analysis
-                    # Revisit a failed batch only with fresh results, never on every poll.
-                    self.state["analysis_failed_at"] = int(self.state["analysed"])
-                    self.state["analysed"] = min(int(self.state["analysed"]), since)
+                self._finish_analysis(future, since)
         # A finished meeting of the strategist stays until its decisions are taken up, further down.
         self.side = pending_side
         scored = [r for r in view.runs.values() if r["performance"].get("status") in SCORED]
@@ -1015,11 +1050,12 @@ class Controller:
         level = self.settings["harness"]["level"]
         every = int(self.settings["harness"]["analyst_every"] or 0)
         # A cached parent remains on the leaderboard, but is not a new result for the analyst.
+        self._resume_analysis()
         since = int(self.state["analysed"])
         seen = audit.analysis_results(view)
         failed_at = int(self.state.get("analysis_failed_at", 0))
         if not self.draining and not self.stop_now and level != "minimal" and every > 0 \
-                and sum(not cached_score(r) for r in seen[since:]) >= every \
+                and not self.state.get("pending_analysis") and sum(not cached_score(r) for r in seen[since:]) >= every \
                 and (failed_at <= since or any(not cached_score(r) for r in seen[failed_at:])) \
                 and not any(item[0] == "analyst" for item in self.side) and not self.agents.available() \
                 and not strategist.reserve_reached(self.agents, self.settings):
@@ -1431,9 +1467,13 @@ class Controller:
                         break
                     time.sleep(self.poll_seconds)
         finally:
+            timeout = 5 if reason == "interrupted" else 600
             for kind, future, before in self.side:
+                if kind == "analyst":
+                    self._finish_analysis(future, before, timeout)
+                    continue
                 try:
-                    result = future.result(timeout=5 if reason == "interrupted" else 600)
+                    result = future.result(timeout=timeout)
                     if kind == "strategist":   # a meeting that was paid for is not thrown away at a stop
                         self.take_decisions(result)
                 except Exception:

@@ -25,6 +25,7 @@ from .schedule import phase_at, fraction_used
 from .store import ENDED, Store, View, cached_score, finite_number, order, read_json, write_json
 
 CHECK_FAILURES_SHOWN = 5     # quick-check errors a writer is shown, one per distinct error
+PROPOSAL_FEEDBACK_LIMIT = 6
 
 LOCAL_NAMES = {"edit": "structural_change", "settings": "settings_move", "ablation": "ablation"}
 INSTRUCTIONS = {
@@ -176,7 +177,8 @@ class Designer:
             request["context"] = self.context(request, view, settings, parents)
             # Freeze the reference actually visible to the writer before other workers finish.
             shown = request["context"]["parents"] or request["context"]["leaderboard"]
-            request["forecast_reference"] = ({k: shown[0][k] for k in ("candidate", "score")} if shown else None)
+            request["forecast_reference"] = ({"candidate": shown[0]["candidate"], "score": shown[0]["score"],
+                                              "noise": view.noise} if shown else None)
         return request
 
     def cross_kind(self, request: Dict[str, Any], view: View, settings: Dict[str, Any], parents: List[str]) -> Optional[str]:
@@ -261,6 +263,30 @@ class Designer:
                 break
         return out
 
+    def proposal_feedback(self, view: View) -> List[Dict[str, Any]]:
+        """Only a project's trusted check can describe its refusals to later writers."""
+        describe = getattr(self.proposal_check, "refusal_feedback", None)
+        if not callable(describe):
+            return []
+        out = []
+        for run in sorted(view.runs.values(), key=order, reverse=True):
+            if run.get("period", 0) != view.period or run.get("purpose") not in ("search", "trial", "not_run"):
+                continue
+            entries = run["history"].get("proposal_feedback")
+            if not isinstance(entries, list):
+                continue
+            for entry in entries[:PROPOSAL_FEEDBACK_LIMIT]:
+                if not isinstance(entry, dict):
+                    continue
+                # Rebuild from the safe fields after a restart. Never feed back
+                # performance.reason, not_chosen, or a provider's error message.
+                item = describe(entry.get("blocks"), entry.get("reason"))
+                if isinstance(item, dict) and item and item not in out:
+                    out.append(item)
+                    if len(out) == PROPOSAL_FEEDBACK_LIMIT:
+                        return out
+        return out
+
     def context(self, request: Dict[str, Any], view: View, settings: Dict[str, Any], parents: List[str]) -> Dict[str, Any]:
         level = settings["harness"]["level"]
         allowed, move = request["allowed"], request["move"]
@@ -329,6 +355,9 @@ class Designer:
             "in_training": in_training[-30:],
             "recent": recent,
         }
+        feedback = self.proposal_feedback(view)
+        if feedback:
+            context["rejected_proposals_to_avoid"] = feedback
         failures = self.check_failures(view, parents, 3 if level == "minimal" else CHECK_FAILURES_SHOWN)
         if failures:
             context["failed_design_errors"] = failures
@@ -460,22 +489,31 @@ class Designer:
 
     def commit(self, request: Dict[str, Any], view: View, settings: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], str]:
         """The run record of the chosen proposal, or (None, why nothing can be run)."""
+        request.pop("_proposal_feedback", None)
         if request.get("refuse"):
             return None, request["refuse"]
         existing = {run.get("key"): run.get("candidate") for run in view.runs.values()}
         novelty = float(settings["schedule"]["novelty"])
-        judged, reasons = [], []
+        judged, reasons, feedback = [], [], []
+        describe = getattr(self.proposal_check, "refusal_feedback", None)
         for proposal in request.get("proposals") or []:
             changed, unreadable = self.changed(proposal, request["source"])
             fault = unreadable or space.check(self.table, changed, request["allowed"], settings)
             blocks = dict(request["source"], **changed)
+            checked = False
             if fault is None and request.get("purpose") != "recheck" and self.keys(blocks, settings)["candidate"] in existing:
                 fault = "an exact copy of %s" % existing[self.keys(blocks, settings)["candidate"]]
+                checked = bool(changed)
             if fault is None and not changed:
                 fault = "no block was returned"
             if not fault and self.proposal_check and (request.get("purpose") or "search") in ("search", "trial", "import"):
                 fault = self.proposal_check(blocks, view)
+                checked = True
             if fault:
+                if checked and callable(describe) and len(feedback) < PROPOSAL_FEEDBACK_LIMIT:
+                    item = describe(blocks, fault)
+                    if isinstance(item, dict) and item and item not in feedback:
+                        feedback.append(item)
                 reasons.append("%s: %s" % (proposal.get("name") or "proposal", fault))
                 continue
             gain = proposal.get("expected_gain") if isinstance(proposal.get("expected_gain"), dict) else {}
@@ -489,6 +527,8 @@ class Designer:
             worth = (forecast["gain"] * forecast["probability_better"] if forecast else 0.0) + 3.0 * weight * distance
             judged.append((worth, proposal, blocks, forecast, distance))
         if not judged:
+            if feedback:
+                request["_proposal_feedback"] = feedback
             return None, "; ".join(reasons) or "the writer returned no proposal"
         judged.sort(key=lambda item: -item[0])
         worth, proposal, blocks, forecast, distance = judged[0]
@@ -543,6 +583,8 @@ class Designer:
                    "edits": len(proposal.get("edits") or []) if isinstance(proposal.get("edits"), list) else 0,
                    "call": request.get("call"), "distance": distance, "proposals_weighed": len(request.get("proposals") or []),
                    "not_chosen": [{"name": p.get("name"), "worth": round(w, 3)} for w, p, _, _, _ in judged[1:]] + reasons}
+        if feedback:
+            history["proposal_feedback"] = feedback
         run = {"id": "R%d" % (len(view.runs) + 1), "candidate": candidate, "key": keys["candidate"], "model": model,
                "recipe": recipe, "settings": space.all_params(self.table, blocks), "seed": int(settings["evaluation"]["seed"]),
                "purpose": request.get("purpose") or "search", "period": view.period, "charge": 1.0, "history": history,

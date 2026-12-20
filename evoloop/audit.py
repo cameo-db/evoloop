@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 
 from .agents import AgentError, Agents, spend
 from .schedule import credit
-from .store import Store, View, cached_score
+from .store import Store, View, cached_score, finite_number
 
 
 def spearman(pairs: List[Any]) -> Optional[float]:
@@ -44,7 +44,7 @@ def spearman(pairs: List[Any]) -> Optional[float]:
     return None if va <= 0 or vb <= 0 else round(sum((x - ma) * (y - mb) for x, y in zip(a, b)) / (va * vb) ** 0.5, 3)
 
 
-def forecasts(view: View) -> List[Dict[str, Any]]:
+def _forecast_rows(view: View) -> List[Dict[str, Any]]:
     """Each writer forecast beside what came about, in noise floors against the same reference."""
     rows = []
     for run in view.search_runs():
@@ -52,6 +52,7 @@ def forecasts(view: View) -> List[Dict[str, Any]]:
         value = view.full_value(run)
         if not forecast or value is None:
             continue
+        noise = view.noise  # older records did not save the writer's noise floor
         parent = run["history"].get("parent")
         reference = view.full_value(view.runs[parent]) if parent in view.runs else None
         if "forecast_reference" in run["history"]:
@@ -59,6 +60,8 @@ def forecasts(view: View) -> List[Dict[str, Any]]:
             if not shown or shown.get("score") is None:
                 continue
             reference = view.sign * float(shown["score"])
+            if finite_number(shown.get("noise")) and shown["noise"] > 0:
+                noise = shown["noise"]
         elif reference is None:
             earlier = [view.full_value(r) for r in view.runs.values() if r["id"] != run["id"] and view.full_value(r) is not None
                        and r.get("ended", 0) <= run.get("t", 0)]
@@ -67,16 +70,26 @@ def forecasts(view: View) -> List[Dict[str, Any]]:
             continue
         rows.append({"run": run["id"], "move": run["history"].get("move"), "stated_gain": forecast["gain"],
                      "stated_probability": forecast["probability_better"],
-                     "gain": round((value - reference) / view.noise, 2), "call": run["history"].get("call")})
+                     "gain": (value - reference) / noise, "call": run["history"].get("call"),
+                     "above_floor": value > reference + noise})
+    return rows
+
+
+def forecasts(view: View) -> List[Dict[str, Any]]:
+    """Rounded rows for display. Classification and ranking use the unrounded measurements."""
+    rows = _forecast_rows(view)
+    for row in rows:
+        row["gain"] = round(row["gain"], 2)
+        del row["above_floor"]
     return rows
 
 
 def scorecard(store: Store, view: View, founder_share: float = 0.5) -> Dict[str, Any]:
     card: Dict[str, Any] = {"spend": spend(store)}
-    rows = forecasts(view)
+    rows = _forecast_rows(view)
     if rows:
         right = sum(1 for r in rows if (r["gain"] > 0) == (r["stated_gain"] > 0))
-        better = [r for r in rows if r["gain"] > 1.0]
+        better = [r for r in rows if r["above_floor"]]
         card["writer"] = {
             "forecasts": len(rows),
             "sign_right": "%d of %d" % (right, len(rows)),

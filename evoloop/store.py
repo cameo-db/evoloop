@@ -12,6 +12,7 @@ JSON-lines file per stream:
     knowledge  lessons the analyst wrote, with their evidence
     questions  things a role wants the person to decide
     reviews    the assessor's reviews of each role
+    analysis_receipts  the outcome of an analyst call still running when a controller stopped
 
 Because the strategies read only the view, a run can change strategy midway: the new one computes its
 population from the same results."""
@@ -24,7 +25,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
-STREAMS = ("models", "recipes", "runs", "ledger", "calls", "knowledge", "questions", "reviews")
+STREAMS = ("models", "recipes", "runs", "ledger", "calls", "knowledge", "questions", "reviews", "analysis_receipts")
 SCORED = ("done", "stopped_early")
 ENDED = ("done", "stopped_early", "failed", "invalid", "not_run")
 SEARCH_PURPOSES = ("search", "trial")   # runs that take part in selection as designs of their own

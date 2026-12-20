@@ -29,6 +29,16 @@ designs in the current period. A sample match triggers a full comparison
 with relative tolerance `1e-12` and zero absolute tolerance. The guard
 returns a refusal reason or `None` to admit the proposal.
 
+## Feedback after a refusal
+
+With this guard installed, later writers can see up to six distinct rejected
+variants from the current period in `rejected_proposals_to_avoid`. This also
+covers a rejected alternative when a different proposal in the same reply
+was evaluated. The guard reconstructs short arithmetic assignments, strips
+comments and limits the explanation to duplicate predictions or an invalid
+formula. Provider errors and raw replies stay out of this feedback. A slot
+with no admissible option consumes no evaluation budget.
+
 ## Checking earlier runs
 
 By default the guard checks only the current run. To prevent a new proposal

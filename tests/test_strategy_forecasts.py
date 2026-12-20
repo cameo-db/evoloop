@@ -1,7 +1,7 @@
 """Offline regressions for forecasts made while other evaluations are running."""
 from unittest.mock import patch
 
-from evoloop import strategist
+from evoloop import report, strategist
 from test_core import Scratch, row, view_of
 
 
@@ -34,6 +34,9 @@ class StrategyForecasts(Scratch):
         outcome = c.store.merged("ledger")[entry["id"]]["outcome"]
         self.assertEqual((outcome["gain"], outcome["expected"], outcome["through"]), (10, 3, "R4"))
         self.assertEqual((outcome["designs"], outcome["basis"]), (2, "forecast"))
+        text = "\n".join(report.lines(c, c.view()))
+        self.assertIn("| decision at evaluation | forecast after designs | through run |", text)
+        self.assertIn("| %s | 3 | 1 | R4 | stay |" % entry["id"], text)
 
     def test_late_approval_keeps_the_original_forecast(self):
         c = self.controller()

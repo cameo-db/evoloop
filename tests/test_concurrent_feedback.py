@@ -3,10 +3,81 @@ from concurrent.futures import Future
 from unittest.mock import patch
 
 from evoloop import audit
+from evoloop.controller import Controller
 from test_core import Scratch, row, view_of
 
 
 class Feedback(Scratch):
+    def test_failed_final_analysis_is_retried_once_after_a_new_result(self):
+        c = self.controller()
+        batch = [dict(row(i, .8, purpose="import"), charge=0.) for i in range(1, 11)]
+        batch.extend(row(i, .6) for i in range(11, 16))
+        for run in batch:
+            c.store.append("runs", run)
+        c.state["analysed"] = len(batch)
+        fault = Future()
+        fault.set_result(False)
+        c.side = [("analyst", fault, 0)]
+        with patch.object(c, "begin"), patch.object(c, "turn", return_value="interrupted"):
+            c.run()
+        resumed = Controller(c.folder, c.name)
+        self.addCleanup(resumed.pool.shutdown)
+        self.assertEqual((resumed.state["analysed"], resumed.state["analysis_failed_at"]), (0, 15))
+        resumed.settings["harness"].update(level="standard", analyst_every=5)
+        resumed.settings["strategist"]["mode"] = "off"
+        with patch.object(resumed.pool, "submit", return_value=Future()) as submit:
+            resumed.housekeeping(resumed.view())
+            submit.assert_not_called()
+            resumed.store.append("runs", row(16, .65))
+            resumed.housekeeping(resumed.view())
+            resumed.housekeeping(resumed.view())
+            submit.assert_called_once()
+            self.assertIs(submit.call_args.args[0], audit.analyse)
+            self.assertEqual(submit.call_args.args[-1], 0)
+
+    def test_shutdown_distinguishes_cancelled_failed_and_still_running_analyses(self):
+        c = self.controller()
+        for state in ("queued", "raised", "running", "success"):
+            with self.subTest(state=state):
+                c.state["analysed"] = 15
+                future = Future()
+                if state == "running":
+                    future.set_running_or_notify_cancel()
+                elif state == "raised":
+                    future.set_exception(RuntimeError("offline"))
+                elif state == "success":
+                    future.set_result(True)
+                c._finish_analysis(future, 10, timeout=0)
+                self.assertEqual(future.cancelled(), state == "queued")
+                self.assertEqual(c.state["analysed"], 10 if state in ("queued", "raised") else 15)
+
+    def test_late_analysis_finishes_after_shutdown_without_losing_or_duplicating_a_batch(self):
+        c = self.controller()
+        for success in (False, True):
+            with self.subTest(success=success):
+                c.state["analysed"] = 15
+                future = Future()
+                future.set_running_or_notify_cancel()
+                c._finish_analysis(future, 10, timeout=0)
+                # A resumed controller cannot assume that the previous worker failed.
+                resumed = Controller(c.folder, c.name)
+                self.addCleanup(resumed.pool.shutdown)
+                resumed.state = dict(c.state)
+                resumed.housekeeping(resumed.view())
+                self.assertEqual(resumed.state["analysed"], 15)
+                future.set_result(success)
+                resumed.housekeeping(resumed.view())
+                self.assertEqual(resumed.state["analysed"], 15 if success else 10)
+                self.assertNotIn("pending_analysis", resumed.state)
+
+    def test_dead_analyst_cannot_block_a_resumed_run(self):
+        c = self.controller()
+        c.state.update(analysed=15, pending_analysis={"id": "lost", "since": 10, "deadline": 0})
+        c.store.append("analysis_receipts", {"id": "older", "success": True})
+        c.housekeeping(c.view())
+        self.assertNotIn("pending_analysis", c.state)
+        self.assertEqual((c.state["analysed"], c.state["analysis_failed_at"]), (10, 15))
+
     def test_failure_waits_for_more_results(self):
         c = self.controller()
         c.settings["harness"].update(level="standard", analyst_every=5)

@@ -1,5 +1,7 @@
 """An optional, label-free proposal check for Activity-by-Contact searches."""
 
+import ast
+import math
 from pathlib import Path
 import re
 
@@ -118,6 +120,49 @@ class ABCGuard:
     @staticmethod
     def equal(one, two):
         return np.allclose(one, two, rtol=1e-12, atol=0)
+
+    @staticmethod
+    def refusal_feedback(blocks, reason):
+        """Give a writer an arithmetic variant to avoid, never a raw reply or error."""
+        if not isinstance(reason, str) or not isinstance(blocks, dict):
+            return None
+        if reason.startswith(("Same normalized predictions as ", "an exact copy of ")) or reason == "duplicate predictions":
+            label = "duplicate predictions"
+        elif reason.startswith("ABC parser or input check failed.") or reason == "invalid formula":
+            label = "invalid formula"
+        else:
+            return None
+        source = blocks.get("numerator")
+        if not isinstance(source, str) or len(source) > 512:
+            return None
+        try:
+            body = ast.parse(source).body
+        except (SyntaxError, ValueError, RecursionError):
+            return None
+        if len(body) != 1 or not isinstance(body[0], ast.Assign):
+            return None
+        stmt = body[0]
+        if len(stmt.targets) != 1 or not isinstance(stmt.targets[0], ast.Name) or stmt.targets[0].id != "num":
+            return None
+        # Reconstruct only this example's arithmetic, even if a caller's parser
+        # accepts a broader language. Allow slightly overlong rejected variants.
+        for i, node in enumerate(ast.walk(stmt.value), 1):
+            if i > 64:
+                return None
+            if isinstance(node, ast.Name) and node.id in ("a", "c", "d", "dhs", "sqrt", "log1p"):
+                continue
+            if isinstance(node, ast.Constant) and type(node.value) in (int, float) and len(str(node.value)) <= 16 \
+                    and math.isfinite(node.value):
+                continue
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("sqrt", "log1p") \
+                    and len(node.args) == 1 and not node.keywords:
+                continue
+            if not isinstance(node, (ast.Load, ast.BinOp, ast.Add, ast.Mult, ast.Div)):
+                return None
+        variant = ast.unparse(stmt)
+        if len(variant) <= 200:
+            return {"reason": label, "blocks": {"numerator": variant}}
+        return None
 
     def _references(self, view):
         # Prefer the local candidate ID when a saved seed is also in the history.

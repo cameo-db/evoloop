@@ -76,6 +76,16 @@ def test_invalid_rules_and_nonfinite_predictions_are_refused(guard):
     assert "finite" in guard({"numerator": "num = a * c"}, previous())
 
 
+def test_feedback_retains_only_a_canonical_arithmetic_assignment(guard):
+    fault = "Same normalized predictions as PRIVATE"
+    source = "num = a*c*sqrt(dhs) / log1p(1+d) # PRIVATE"
+    assert guard.refusal_feedback({"numerator": source}, fault) == {
+        "reason": "duplicate predictions", "blocks": {"numerator": "num = a * c * sqrt(dhs) / log1p(1 + d)"}}
+    for bad in ("num = a * c; x = 2", "num = unsafe(a)", "num = x.a", "num = a[0]", "num = 'text'",
+                "num = a ** c", "num = sqrt(a, c)", "num = a + flag", "num = (", "num = a" + "* c" * 200):
+        assert guard.refusal_feedback({"numerator": bad}, fault) is None
+
+
 def test_a_missing_or_unreadable_old_formula_cannot_block_a_valid_proposal(guard):
     for old in ({}, {"numerator": "num = unknown()"}):
         guard.blocks = lambda cid: old
