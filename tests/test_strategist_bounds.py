@@ -2,6 +2,7 @@
 (2026-11-20): bounds that could be got round, decisions that could end a run, figures that were wrong."""
 import copy
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -169,6 +170,32 @@ def test_the_cadence_and_the_spend_rate_survive_a_new_period():
     s["agents"]["backend"] = "claude_code"
     facts = strategist.spending(Calls(), Spent(), view, s)
     assert facts["per_design"] == 0.5 and facts["projected"] == 10.0 + 0.5 * 40      # not $10 a design
+
+
+@pytest.mark.parametrize("n", [19, 20, 21])
+def test_projection_keeps_the_writer_that_opens_the_window(n):
+    # A reply is logged before the design, and a later result overwrites its record timestamp.
+    view = make_view([("R%d" % i, "L1", "new", None, 0.5, "a") for i in range(1, n + 1)])
+    calls = []
+    for i, run in enumerate(view.runs.values(), 1):
+        run.update(designed=i, t=i + 0.5)
+        run["history"]["call"] = "A%d" % i
+        calls.append({"id": "A%d" % i, "role": "writer", "cost_usd": 1.0, "t": i - 0.1})
+    if n > 20:
+        # The oldest run finished last. The next writer replied before it was submitted.
+        view.runs["R1"]["t"] = n + 1
+        calls[0]["cost_usd"] = 5.0
+        calls[1]["t"] = 0.8
+        calls.append({"role": "analyst", "cost_usd": 2.0, "t": 1.5})
+    agents = SimpleNamespace(dollars=sum(c["cost_usd"] for c in calls), count=len(calls))
+    store = SimpleNamespace(read=lambda stream: calls)
+    cfg = settings(agents__backend="claude_code", budget__evaluations=120, budget__model_dollars=118,
+                   variation__proposals_per_slot=2)
+    facts = strategist.spending(store, agents, view, cfg)
+    rate = 1.0 if n <= 20 else 1.1
+    assert facts["per_design"] == rate
+    assert facts["projected"] == round(agents.dollars + (120 - n) * rate, 2)
+    assert strategist.govern(agents, view, cfg, store)["key"] == "variation.proposals_per_slot"
 
 
 def test_the_projection_counts_designs_written_not_only_scored():

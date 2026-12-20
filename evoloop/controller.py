@@ -67,6 +67,7 @@ class Controller:
         self.blocked: Optional[str] = None          # a job could not be submitted
         self.unmeasured: List[str] = []              # figures a limit names that a result did not report
         self.agent_block: Optional[str] = None      # no agent call can be made
+        self._meeting_refused_at: Optional[int] = None
         self.submit_failures = 0
         self.retry_after = 0.0
         self.code_changed: Optional[str] = None     # the frozen code is not what the run started with
@@ -1182,9 +1183,13 @@ class Controller:
     # --- the strategist and the spend governor ---------------------------------------------------
     def strategy_turn(self, view: View, room: bool) -> None:
         s = self.settings["strategist"]
-        for _, future, _ in self._completed_side(meetings=True):
+        for _, future, before in self._completed_side(meetings=True):
             try:
                 decisions = future.result()
+            except AgentsUnavailable:
+                # Retry after another design or a restart. A call slot may still be held elsewhere.
+                self._meeting_refused_at = self.state["met_at"]
+                self.state["met_at"] = before
             except Exception as exc:
                 self.ledger({"kind": "decision", "by": strategist.BY, "action": None, "status": "refused",
                              "why": "the meeting failed: %s: %s" % (type(exc).__name__, exc)})
@@ -1222,7 +1227,7 @@ class Controller:
             return
         since = scored - int(self.state["met_at"])
         stuck = strategist.since_gain(view)
-        if scored < 3:
+        if scored < 3 or scored == self._meeting_refused_at:
             return
         if since >= int(s["every"]):
             why = "%d designs since the last meeting" % since

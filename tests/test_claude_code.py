@@ -72,6 +72,7 @@ def test_usage_on_a_failed_turn_is_preserved_even_if_it_mentions_login(service):
     with pytest.raises(AgentError):
         service.call("analyst", {})
     record, = service.store.read("calls")
+    assert "reported usage" in record["error"] and "settings" not in record["error"]
     assert record["cost_usd"] == service.dollars == .04 and record["model"] == "model"
     assert record["tokens"] == {"in": 17, "out": None}
     assert service.count == service.client.calls_used == 1 and not service.available()
@@ -92,6 +93,7 @@ def test_model_costs_keep_a_failed_turn_charged_without_retry_or_pause(service, 
     with pytest.raises(AgentError) as error:
         service.call("analyst", {})
     record, = service.store.read("calls")
+    assert "HTTP %d" % fields["api_error_status"] in record["error"]
     assert record["cost_usd"] == service.dollars == .05 and record["model"] == "large"
     assert run.call_count == service.count == service.client.calls_used == 1
     assert not service.available() and "PRIVATE" not in str(record) + str(error.value) + caplog.text

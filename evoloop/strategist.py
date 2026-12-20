@@ -32,7 +32,7 @@ import copy
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import form, schedule, strategies
-from .agents import AgentError, Agents, call_totals
+from .agents import AgentError, Agents, AgentsUnavailable, call_totals
 from .store import SCORED, Store, View, order
 
 BY = "strategist"
@@ -92,8 +92,9 @@ def _projection(agents: Agents, view: View, settings: Dict[str, Any], calls: Lis
                 totals: Dict[str, Dict[str, float]]) -> Dict[str, Any]:
     budget = settings["budget"]
     cap = budget.get("model_dollars")
+    # Run IDs follow design order. The timestamp on a merged run changes as results arrive.
     written = sorted((r for r in view.runs.values() if r.get("purpose", "search") in ("search", "trial", "not_run")),
-                     key=lambda r: r.get("t", 0))
+                     key=order)
     out: Dict[str, Any] = {"dollars": round(agents.dollars, 4), "cap": cap, "calls": agents.count,
                            "designs_written": len(written), "designs_scored": designs_ever(view),
                            "by_role": {r: round(row["dollars"], 4) for r, row in totals.items()}}
@@ -102,9 +103,15 @@ def _projection(agents: Agents, view: View, settings: Dict[str, Any], calls: Lis
         return out
     if len(written) >= 5 and agents.dollars > 0:
         rate = agents.dollars / len(written)
-        if len(written) >= 20:
-            start = written[-20].get("t", 0)
-            recent = sum(float(c.get("cost_usd") or 0.0) for c in calls if c.get("t", 0) >= start)
+        if len(written) > 20:
+            # Writers may reply out of order, before their design is recorded. Match them by ID.
+            # Count advice and unlinked calls since the preceding design was written.
+            previous = written[-21]
+            start = previous.get("designed", previous.get("t", 0))
+            in_window = {r["history"]["call"]: i < 20 for i, r in enumerate(reversed(written))
+                         if r["history"].get("call")}
+            recent = sum(float(c.get("cost_usd") or 0.0) for c in calls
+                         if in_window.get(c.get("id"), c.get("t", 0) > start))
             rate = recent / 20.0
         flying = sum(1 for r in view.in_flight() if r.get("purpose", "search") in ("search", "trial"))
         left = max(0.0, float(budget["evaluations"] or 0) - view.spent(settings) - flying)
@@ -190,6 +197,8 @@ def meet(store: Store, agents: Agents, view: View, settings: Dict[str, Any], why
                                        for c in view.scored()[:6]]
         context["lessons"] = store.read("knowledge")[-8:]
         reply = agents.call("strategist", context, about=why)
+    except AgentsUnavailable:
+        raise  # No call was charged. Let the controller keep this meeting due.
     except AgentError:
         return []
     out = []

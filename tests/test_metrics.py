@@ -32,6 +32,16 @@ def test_the_plan_says_what_is_optimized_and_tracked():
     assert "Score:           pearson_r, higher is better; also tracked: count_r2" in "\n".join(form.at_a_glance(form.resolve(named)[0]))
 
 
+def test_plan_shows_an_explicit_score_name_and_both_agent_limits():
+    brief = {"objective": {"goal": "better", "direction": "maximize", "metric": "score"},
+             "agents": {"backend": "claude_code"},
+             "budget": {"evaluations": 50, "model_dollars": 8, "model_calls": 70}}
+    plan = form.plan_lines(brief)
+    assert any(line.strip().startswith("Score:") and "score, higher is better" in line for line in plan)
+    budget = next(line for line in plan if line.strip().startswith("Budget:"))
+    assert "$8" in budget and "70 agent calls" in budget
+
+
 def test_the_study_file_names_the_metric_and_the_report_says_when_a_tracked_one_is_missing(tmp_path):
     folder = search(tmp_path, budget__evaluations=7, evaluation__allowance=150, audit__reviews="none", strategist__mode="off",
                     objective__metric="valid_mse",

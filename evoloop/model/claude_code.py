@@ -30,8 +30,11 @@ def build_argv(binary: str, system: str, model: Any = None, effort: Any = None) 
 
 def _failure(detail: str, status: Any = None, usage: Optional[Dict[str, Any]] = None) -> ModelError:
     """Classify failed turns without copying provider diagnostics to logs or the run ledger."""
-    error = ModelError("Claude Code request failed. Check the CLI, account and model settings.")
-    if not reported_usage(usage):
+    if reported_usage(usage):
+        code = f" (HTTP {status})" if type(status) is int and 400 <= status <= 599 else ""
+        error = ModelError(f"Claude Code reported usage on a failed turn{code}. The call counts toward the budget.")
+    else:
+        error = ModelError("Claude Code request failed. Check the CLI, account and model settings.")
         lower = detail.lower()
         if status == 401 or any(phrase in lower for phrase in (
                 "not logged in", "not signed in", "please run /login", "authentication required",

@@ -779,7 +779,7 @@ def tracked_columns(settings: Dict[str, Any]) -> List[str]:
     return out + ["test.%s" % name for name in (ev.get("test_metrics") or {})]
 
 
-def at_a_glance(settings: Dict[str, Any]) -> List[str]:
+def at_a_glance(settings: Dict[str, Any], *, metric_named: bool = False) -> List[str]:
     """What this search will actually do, in a few lines: what is optimized, who writes the designs, which agent
     roles run, how designs are selected and stopped, and what a later choice changed in an earlier one."""
     from . import estimate
@@ -793,7 +793,7 @@ def at_a_glance(settings: Dict[str, Any]) -> List[str]:
     way = {"maximize": "higher is better", "minimize": "lower is better"}.get(settings["objective"]["direction"], "direction not set")
     others = [m for m in tracked if m != metric]
     out.append("  Score:           %s, %s%s" % (
-        metric if metric != "score" else "not named (set objective.metric; the study file will call it \"score\")", way,
+        metric if metric_named or metric != "score" else "not named (set objective.metric; the study file will call it \"score\")", way,
         "; also tracked: %s" % ", ".join(others) if others else ""))
     if held:
         out.append("  Test evals:      %s (run on every design, kept from the agents)" % ", ".join(held))
@@ -851,8 +851,11 @@ def at_a_glance(settings: Dict[str, Any]) -> List[str]:
         out.append("  Early stopping:  none")
     money = settings["budget"]["model_dollars"]
     cap = "; agents capped at $%s" % money if money not in (None, "") else "; no cap on agent spend"
+    call_cap = settings["budget"]["model_calls"]
     if backend in CLI_BACKENDS:
-        cap = ", up to %s %s calls" % (settings["budget"]["model_calls"] or "?", CLI_NAMES[backend])
+        cap = ", up to %s %s calls" % (call_cap or "?", CLI_NAMES[backend])
+    elif call_cap is not None:
+        cap += ", up to %s agent calls" % call_cap
     out.append("  Budget:          %s evaluations of %s %s%s" % (
         settings["budget"]["evaluations"], settings["evaluation"]["allowance"], settings["evaluation"]["allowance_unit"], cap))
     if settings.get("limits"):
@@ -878,7 +881,7 @@ def plan_lines(brief: Dict[str, Any], star: Optional[str] = None, folder: Option
     settings, sources = resolve(brief, folder=folder)
     flat = flatten({k: v for k, v in settings.items() if not k.startswith("_") and k != "notes"})
     out = ["Plan for: %s" % (settings["objective"]["goal"] or "(no goal yet)"), "", "At a glance"]
-    out += at_a_glance(settings)
+    out += at_a_glance(settings, metric_named=sources["objective.metric"] != "default")
     if settings.get("_skill"):
         from . import skill as skills
         out += ["", "Skill: %s. %s" % (settings["_skill"]["name"], settings["_skill"]["summary"])]

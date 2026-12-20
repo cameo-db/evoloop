@@ -3,6 +3,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from unittest.mock import patch
 
 from evoloop import audit, strategist
+from evoloop.agents import AgentError, AgentsUnavailable
 from evoloop.controller import Controller
 from test_core import Scratch, row, view_of
 
@@ -162,6 +163,50 @@ class Feedback(Scratch):
         later["history"].update(forecast={"gain": 10, "probability_better": .8},
                                 forecast_reference={"candidate": "C1", "score": .6})
         self.assertEqual(audit.forecasts(view_of(row(1, .6), later, direction="minimize"))[0]["gain"], 10.)
+
+    def test_refused_meeting_is_due_on_resume_without_polling_the_provider(self):
+        folder = self.controller().folder
+
+        def controller(name):
+            c = Controller(folder, name)
+            self.addCleanup(c.pool.shutdown)
+            c.settings["budget"]["evaluations"] = 20
+            c.settings["strategist"].update(mode="act", every=4, horizon=3)
+            return c
+
+        for stage in ("collect", "shutdown"):
+            with self.subTest(stage=stage):
+                c = controller(stage)
+                for i in range(1, 9):
+                    c.store.append("runs", row(i, .5))
+                c.state["met_at"] = 4
+                with patch.object(c.agents, "call", side_effect=AgentsUnavailable("reserved elsewhere")) as call:
+                    c.strategy_turn(c.view(), room=True)
+                    c.side[0][1].exception(timeout=5)
+                    if stage == "collect":
+                        for _ in range(3):
+                            c.strategy_turn(c.view(), room=True)
+                        self.assertFalse(c.side)
+                        c._save_state()
+                    else:
+                        with patch.object(c, "begin"), patch.object(c, "turn", return_value="interrupted"):
+                            c.run()
+                    call.assert_called_once()
+                resumed = controller(stage)
+                self.assertEqual(resumed.state["met_at"], 4)
+                with patch.object(resumed.agents, "call", return_value={"decisions": []}) as call:
+                    resumed.strategy_turn(resumed.view(), room=True)
+                    resumed.side[0][1].result(timeout=5)
+                    resumed.strategy_turn(resumed.view(), room=True)
+                    self.assertFalse(resumed.side)
+                    call.assert_called_once()
+                    self.assertEqual(resumed.state["met_at"], 8)
+
+    def test_charged_failure_and_empty_reply_consume_the_meeting(self):
+        c = self.controller()
+        for result in (AgentError("invalid reply", "A1"), {"decisions": []}):
+            with self.subTest(result=result), patch.object(c.agents, "call", side_effect=[result]):
+                self.assertEqual(strategist.meet(c.store, c.agents, c.view(), c.settings, "review"), [])
 
     def test_last_writer_waits_for_the_controller_to_apply_the_decision(self):
         c = self.controller()
