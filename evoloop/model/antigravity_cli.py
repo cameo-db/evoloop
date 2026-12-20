@@ -74,6 +74,9 @@ def parse_result(proc, role, spec, usage):
             if type(value) is int and value >= 0:
                 usage[name] = value
     if proc.returncode or result.get("status") != "SUCCESS":
+        # A refusal after generation still consumed the call.
+        if usage.get("input_tokens") or usage.get("output_tokens"):
+            raise ModelError("Antigravity CLI reported token usage but the request failed.")
         # Look for account refusals in errors only, never in generated content.
         failure = str(result.get("error") or "") + "\n" + (proc.stderr or "")
         message = failure.replace("_", " ")

@@ -123,7 +123,7 @@ def test_missing_prerequisites_pause_without_spending_calls(service, failure):
     (completed(code=1, stderr="Error: not signed in; run 'agy login' PRIVATE"), "login required"),
     (completed(code=1, stderr="Account verification is required for your personal Antigravity plan. PRIVATE"),
      "requires account verification"),
-    (completed(result(status="ERROR", error="ACCOUNT_VERIFICATION_REQUIRED PRIVATE"), code=1),
+    (completed(result(status="ERROR", error="ACCOUNT_VERIFICATION_REQUIRED PRIVATE", usage={}), code=1),
      "requires account verification"),
 ])
 def test_sign_in_refusal_after_preflight_pauses_without_charge(service, failure, reason, caplog):
@@ -145,7 +145,8 @@ def test_authentication_words_in_a_successful_reply_are_data(service):
 
 
 @pytest.mark.parametrize("failure", [
-    completed(result(status="ERROR", error="RESOURCE_EXHAUSTED PRIVATE"), code=1),
+    completed(result(status="ERROR", error="RESOURCE_EXHAUSTED PRIVATE",
+                     usage=dict(input_tokens=0, output_tokens=0)), code=1),
     completed(code=1, stderr="quota exceeded PRIVATE"),
 ])
 def test_account_refusal_releases_call_and_pauses(service, failure, caplog):
@@ -155,6 +156,21 @@ def test_account_refusal_releases_call_and_pauses(service, failure, caplog):
             service.call("analyst", {})
     assert service.count == service.client.calls_used == 0 and service.client.paused() > 0
     assert run.call_count == 2 and "PRIVATE" not in caplog.text
+
+
+@pytest.mark.parametrize("detail, tokens", [
+    ("RESOURCE_EXHAUSTED", {"input_tokens": 31, "output_tokens": 7}),
+    ("not signed in", {"input_tokens": 11}),
+    ("ACCOUNT_VERIFICATION_REQUIRED", {"output_tokens": 4}),
+])
+def test_failed_turn_with_usage_keeps_the_call_and_token_counts(service, detail, tokens):
+    run = process(completed(), completed(result(status="ERROR", error=detail + " PRIVATE", usage=tokens), code=1))
+    with pytest.raises(AgentError) as error:
+        service.call("analyst", {})
+    record, = service.store.read("calls")
+    assert service.count == service.client.calls_used == 1 and run.call_count == 2
+    assert record["tokens"] == {"in": tokens.get("input_tokens"), "out": tokens.get("output_tokens")}
+    assert "PRIVATE" not in str(record) + str(error.value)
 
 
 @pytest.mark.parametrize("failure", [

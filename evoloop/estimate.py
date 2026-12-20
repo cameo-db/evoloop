@@ -118,8 +118,9 @@ def tokens(settings: Dict[str, Any], size: Dict[str, float]) -> Dict[str, Tuple[
     chars = {
         "writer": (system("writer") + size["task"] + shown * one + board, 1200.0 + proposals * (back + 1600.0)),
         "coordinator": (system("coordinator") + 4 * 300.0 + 8 * 250.0 + 800.0, 600.0),
-        "analyst": (system("analyst") + float(settings["harness"]["analyst_every"] or 8) * 500.0 + 10 * 250.0 + 30 * 200.0, 2000.0),
-        "strategist": (system("strategist") + 9000.0, 1500.0),
+        "analyst": (system("analyst") + size["task"] + float(settings["harness"]["analyst_every"] or 8) * 500.0
+                    + 10 * 250.0 + 30 * 200.0, 2000.0),
+        "strategist": (system("strategist") + size["task"] + 9000.0, 1500.0),
         "assessor": (system("assessor") + 60 * 400.0 + 2000.0, 2500.0),
     }
     return {role: (i / CHARS_PER_TOKEN, o / CHARS_PER_TOKEN) for role, (i, o) in chars.items()}

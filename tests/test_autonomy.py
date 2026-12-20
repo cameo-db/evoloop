@@ -77,6 +77,16 @@ def test_without_a_price_the_estimate_gives_tokens_and_says_so():
     assert "no price given" in text and "Give agents.prices" in text
 
 
+def test_task_size_is_counted_once_for_every_role_that_reads_it():
+    settings, _ = at("agentic")
+    size = estimate.sizes(None, settings)
+    before = estimate.tokens(settings, size)
+    after = estimate.tokens(settings, dict(size, task=size["task"] + 40000))
+    for role in before:
+        added = 40000 / estimate.CHARS_PER_TOKEN if role in ("writer", "analyst", "strategist") else 0
+        assert after[role] == (before[role][0] + added, before[role][1])
+
+
 def test_the_estimate_is_sized_from_the_search_folder(tmp_path):
     settings = form.resolve(BRIEF)[0]
     typical = estimate.estimate(settings)

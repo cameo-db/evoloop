@@ -202,7 +202,7 @@ def lines(controller: Any, view: View, reason: Optional[str] = None) -> List[str
                                           for r, row in card["spend"].items()])
     if card.get("writer"):
         out += ["", "Writer forecasts against outcomes: " + "; ".join("%s %s" % (k.replace("_", " "), v)
-                                                                      for k, v in card["writer"].items()) + "."]
+                                                                      for k, v in card["writer"].items() if v is not None) + "."]
     if card.get("coordinator"):
         out += ["", "Coordinator: %d choices, %d of them a departure from what the schedule alone would have chosen." % (
             card["coordinator"]["choices"], card["coordinator"]["departed_from_the_schedule"])]

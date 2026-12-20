@@ -21,7 +21,7 @@ from typing import Any, Dict, List
 import yaml
 
 from . import form, space
-from .store import Store, View, read_json, write_json
+from .store import Store, View, finite_number, read_json, write_json
 
 TASK = """# Task
 
@@ -384,13 +384,27 @@ def cmd_estimate(args: Any) -> int:
     rest = estimate.estimate(dict(settings, budget=dict(settings["budget"], evaluations=left)), folder, seen)
     cli_name = form.CLI_NAMES.get(settings["agents"]["backend"])
     cost = "Dollar cost unavailable" if cli_name else "Spent so far: $%.2f" % controller.agents.dollars
-    out("%s over %d calls, %s of %s evaluations." % (cost, controller.agents.count,
-                                                     format(view.spent(settings), "g"), settings["budget"]["evaluations"]))
+    calls, pending = controller.agents.count, 0
+    if cli_name and controller.info.get("status") == "running":
+        # The ledger records completed calls. Only a fresh, live snapshot can also
+        # account for reserved slots, and the ledger may already be ahead of it.
+        calls = int(sum(row["calls"] for row in seen.values()))
+        snap = read_json(os.path.join(controller.run_dir, "status.json"))
+        updated = snap.get("updated_t") if isinstance(snap, dict) else None
+        live = snap.get("agents") if isinstance(snap, dict) else None
+        if (finite_number(updated) and 0 <= time.time() - updated <= STALE_STATUS and not snap.get("ended")
+                and isinstance(live, dict) and live.get("backend") == settings["agents"]["backend"]
+                and live.get("cap_calls") == settings["budget"]["model_calls"] and type(live.get("calls")) is int):
+            pending = max(0, live["calls"] - calls)
+            calls += pending
+    progress = " (%d in progress)" % pending if pending else ""
+    out("%s over %d calls%s, %s of %s evaluations." % (cost, calls, progress,
+                                                       format(view.spent(settings), "g"), settings["budget"]["evaluations"]))
     for role, row in sorted(seen.items()):
         price = "unknown cost" if cli_name else "$%.4f a call" % row["dollars_per_call"]
         out("  %-12s %d calls, %s" % (role, row["calls"], price))
     if cli_name:
-        left_calls = max(0, (settings["budget"]["model_calls"] or 0) - controller.agents.count)
+        left_calls = max(0, (settings["budget"]["model_calls"] or 0) - calls)
         out("Remaining %s calls: %d" % (cli_name, left_calls))
         return 0
     out("For the %s designs still to come:" % format(left, "g"))

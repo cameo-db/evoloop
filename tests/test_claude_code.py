@@ -73,6 +73,7 @@ def test_usage_on_a_failed_turn_is_preserved_even_if_it_mentions_login(service):
         service.call("analyst", {})
     record, = service.store.read("calls")
     assert record["cost_usd"] == service.dollars == .04 and record["model"] == "model"
+    assert record["tokens"] == {"in": 17, "out": None}
     assert service.count == service.client.calls_used == 1 and not service.available()
     assert "PRIVATE" not in str(record)
 

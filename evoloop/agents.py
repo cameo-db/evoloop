@@ -392,7 +392,8 @@ class Agents:
             usage = getattr(exc, "usage", None) or usage or {}
             self.charge(usage)
             self.store.append("calls", dict(record, error=str(exc)[:500], seconds=round(time.time() - started, 2),
-                                            cost_usd=usage.get("cost_usd"), model=usage.get("model")))
+                                            cost_usd=usage.get("cost_usd"), model=usage.get("model"),
+                                            tokens={"in": usage.get("input_tokens"), "out": usage.get("output_tokens")}))
             raise AgentError("%s call failed: %s" % (role, exc), call_id) from exc
         self.charge(usage)
         kept = {k: v for k, v in output.items() if k not in ("proposals",)}

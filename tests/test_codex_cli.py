@@ -9,7 +9,7 @@ import pytest
 
 from evoloop import agents
 from evoloop.model import codex_cli
-from evoloop.model.base import ModelClient, ModelError, QuotaExhausted, validate
+from evoloop.model.base import BackendUnavailable, ModelClient, ModelError, QuotaExhausted, validate
 
 
 @pytest.fixture
@@ -136,3 +136,53 @@ def test_schema_failure_retains_usage_without_echoing_answer(monkeypatch, backen
         call(backend, "analyst", {})
     assert "PRIVATE" not in str(error.value)
     assert error.value.usage["output_tokens"] == 20
+
+
+@pytest.mark.parametrize("failure, hint", [
+    (FileNotFoundError("PRIVATE"), "PATH"),
+    (PermissionError("PRIVATE"), "PATH"),
+    (subprocess.CompletedProcess([], 1, "", "Not signed in. PRIVATE"), "codex login"),
+    (subprocess.CompletedProcess([], 0, json.dumps(dict(type="turn.failed", error={"code": "UNAUTHENTICATED"},
+                                                        usage={"input_tokens": 0})), "PRIVATE"), "codex login"),
+])
+def test_startup_or_sign_in_refusal_pauses_without_charging(backend, failure, hint, caplog):
+    subprocess.run.side_effect = [failure]
+    client = ModelClient(backend, max_calls=1)
+    for _ in range(2):
+        with pytest.raises(BackendUnavailable, match=hint) as error:
+            client.complete("analyst", "", "{}", {}, {})
+        assert "PRIVATE" not in str(error.value)
+    assert client.calls_used == 0 and subprocess.run.call_count == 1
+    assert "PRIVATE" not in caplog.text + client.unavailable
+
+
+@pytest.mark.parametrize("events", [
+    [dict(type="turn.failed", error="Not signed in PRIVATE", usage=dict(input_tokens=23, output_tokens=7))],
+    [dict(type="turn.completed", usage=dict(input_tokens=23, output_tokens=7)),
+     dict(type="turn.failed", error="usage_limit_reached PRIVATE", usage=dict(input_tokens=0, output_tokens=False))],
+    [dict(type="turn.completed", usage=dict(input_tokens=23, output_tokens=-1)),
+     dict(type="turn.failed", error="PRIVATE", usage=dict(input_tokens="unknown", output_tokens=7))],
+])
+def test_failed_turn_with_usage_keeps_its_charge_and_counts(backend, events):
+    stream = "\n".join(map(json.dumps, events))
+    subprocess.run.side_effect = [subprocess.CompletedProcess([], 1, stream, "quota PRIVATE")]
+    client = ModelClient(backend, max_calls=1)
+    with pytest.raises(ModelError) as error:
+        client.complete("analyst", "", "{}", {}, {})
+    assert error.value.usage == dict(input_tokens=23, output_tokens=7, model="codex-default", cost_usd=None)
+    assert "PRIVATE" not in str(error.value)
+    assert client.calls_used == 1 and not client.paused() and not client.unavailable
+
+
+def test_other_os_errors_do_not_expose_paths(backend):
+    subprocess.run.side_effect = OSError("PRIVATE")
+    with pytest.raises(ModelError) as error:
+        call(backend, "analyst", {})
+    assert "PRIVATE" not in str(error.value) and error.value.usage["model"] == "codex-default"
+
+
+def test_successful_answer_with_authentication_words_remains_data(monkeypatch, backend):
+    answer = dict(note="Not signed in. Usage limit reached.", followed_notes=[], lessons=[],
+                  questions=[], new_approach=None, same_family=[])
+    fake_cli(monkeypatch, answer)
+    assert call(backend, "analyst", {})[0] == answer
