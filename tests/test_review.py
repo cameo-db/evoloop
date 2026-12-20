@@ -120,7 +120,8 @@ def test_the_report_of_a_laddered_search_marks_what_was_stopped(tmp_path):
     folder = search(tmp_path, budget__evaluations=14, evaluation__allowance=400, audit__reviews="none",
                     harness__level="minimal", evaluation__screen_min_pool=3,
                     evaluation__ladder=[{"at": 0.1, "keep": 0.5}, {"at": 0.4, "keep": 0.5}])
-    controller = Controller(folder, "t", poll=0.1)
+    # A 400-step fit can finish in under 100 ms. Poll during the fit so both rungs can be observed.
+    controller = Controller(folder, "t", poll=0.01)
     assert controller.run(max_seconds=400)
     view = controller.view()
     stopped = [c for c in view.cands.values() if c.get("provisional") is not None]

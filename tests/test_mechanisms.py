@@ -45,7 +45,8 @@ def test_a_ladder_stops_the_weaker_designs_early_and_charges_them_a_share(tmp_pa
     folder = search(tmp_path, budget__evaluations=14, evaluation__allowance=400, audit__reviews="none",
                     harness__level="minimal", evaluation__screen_min_pool=3,
                     evaluation__ladder=[{"at": 0.1, "keep": 0.5}, {"at": 0.4, "keep": 0.5}])
-    controller = Controller(folder, "t", poll=0.1)
+    # A 400-step fit can finish in under 100 ms. Poll during the fit so both rungs can be observed.
+    controller = Controller(folder, "t", poll=0.01)
     reason = controller.run(max_seconds=400)
     assert reason
     runs = [r for r in controller.view().runs.values() if r.get("purpose", "search") in ("search", "trial")]
