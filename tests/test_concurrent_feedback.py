@@ -2,12 +2,31 @@
 from concurrent.futures import Future
 from unittest.mock import patch
 
-from evoloop import audit
+from evoloop import audit, strategist
 from evoloop.controller import Controller
 from test_core import Scratch, row, view_of
 
 
 class Feedback(Scratch):
+    def test_all_providers_give_reviewing_agents_the_task_and_recent_evidence(self):
+        c = self.controller()
+        (self.path / "task.md").write_text("Use only the supplied inputs.", encoding="utf-8")
+        c.store.append("runs", row(1, .5))
+        c.store.append("knowledge", {"id": "K1", "statement": "The smaller model was faster."})
+        c.settings["agents"]["fallbacks"] = "off"
+        c.settings["budget"]["model_calls"] = 10
+        for backend in ("claude_code", "anthropic_api", "codex_cli", "antigravity_cli"):
+            c.settings["agents"]["backend"] = backend
+            with patch.object(c.agents.client, "complete_with_usage",
+                              side_effect=[({"lessons": []}, {}), ({"decisions": []}, {})]) as model:
+                c.agents.call("analyst", {})
+                strategist.meet(c.store, c.agents, c.view(), c.settings, "review")
+                analyst, strategy = [call.args[-1] for call in model.call_args_list]
+                self.assertEqual(analyst["task"], "Use only the supplied inputs.")
+                self.assertEqual(strategy["task"], analyst["task"])
+                self.assertEqual(strategy["leading_changes"][0]["candidate"], "C1")
+                self.assertEqual(strategy["lessons"][0]["id"], "K1")
+
     def test_failed_final_analysis_is_retried_once_after_a_new_result(self):
         c = self.controller()
         batch = [dict(row(i, .8, purpose="import"), charge=0.) for i in range(1, 11)]
@@ -144,7 +163,7 @@ class Feedback(Scratch):
                                 forecast_reference={"candidate": "C1", "score": .6})
         self.assertEqual(audit.forecasts(view_of(row(1, .6), later, direction="minimize"))[0]["gain"], 10.)
 
-    def test_last_writer_waits_for_the_controller_to_apply_the_cli_decision(self):
+    def test_last_writer_waits_for_the_controller_to_apply_the_decision(self):
         c = self.controller()
         c.brief["agents"].update(backend="antigravity_cli", fallbacks="off")
         c.brief["budget"]["model_calls"] = 10
@@ -156,7 +175,7 @@ class Feedback(Scratch):
         c.side = [("strategist", meeting, 0)]
         c.state["met_at"] = 3
         with patch.object(c.pool, "submit") as write:
-            for backend in ("codex_cli", "antigravity_cli"):
+            for backend in ("claude_code", "anthropic_api", "codex_cli", "antigravity_cli"):
                 c.settings["agents"]["backend"] = backend
                 self.assertIsNone(c.agents.available())
                 c.start(c.view())
@@ -187,7 +206,7 @@ class Feedback(Scratch):
             c.start(c.view())
             self.assertEqual(write.call_count, 2)
 
-    def test_codex_meeting_requires_a_fundable_forecast(self):
+    def test_active_meeting_requires_a_fundable_forecast(self):
         c = self.controller()
         c.settings["agents"].update(backend="codex_cli", default_model="codex-default", fallbacks="off")
         c.settings["budget"]["model_calls"] = 12
@@ -196,8 +215,10 @@ class Feedback(Scratch):
         c.state["met_at"] = 14
         v = view_of(row(1, .5, purpose="baseline"), *(row(i, .5) for i in range(2, 23)))
         with patch.object(c.pool, "submit") as submit:
-            c.strategy_turn(v, room=True)
-            submit.assert_not_called()
+            for backend in ("claude_code", "anthropic_api", "codex_cli", "antigravity_cli"):
+                c.settings["agents"]["backend"] = backend
+                c.strategy_turn(v, room=True)
+                submit.assert_not_called()
             c.settings["budget"]["evaluations"] = 27
             c.strategy_turn(v, room=True)
             submit.assert_called_once()

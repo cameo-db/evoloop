@@ -178,11 +178,10 @@ def meet(store: Store, agents: Agents, view: View, settings: Dict[str, Any], why
     try:
         context = {"objective": settings["objective"], "facts": facts(store, agents, view, settings, why),
                    "menu": menu(settings), "forecast_horizon": horizon}
-        if settings["agents"]["backend"] in form.CLI_BACKENDS:
-            context["leading_changes"] = [{"candidate": c["id"], "score": view.display(c["value"]),
-                                            "change": view.run_of(c["id"])["history"].get("change_summary")}
-                                           for c in view.scored()[:6]]
-            context["lessons"] = store.read("knowledge")[-8:]
+        context["leading_changes"] = [{"candidate": c["id"], "score": view.display(c["value"]),
+                                        "change": view.run_of(c["id"])["history"].get("change_summary")}
+                                       for c in view.scored()[:6]]
+        context["lessons"] = store.read("knowledge")[-8:]
         reply = agents.call("strategist", context, about=why)
     except AgentError:
         return []

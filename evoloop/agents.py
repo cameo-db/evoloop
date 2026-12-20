@@ -341,7 +341,7 @@ class Agents:
         told = skills.guidance(settings.get("_skill"), role, context.get("budget_used")) if role not in ("translator", "assessor") else None
         if told:     # what kind of optimization this is, and what that asks of this role
             context = dict(context, skill=told)
-        if settings["agents"]["backend"] in form.CLI_BACKENDS and role in ("analyst", "strategist"):
+        if role in ("analyst", "strategist") and "task" not in context:
             # Advice must respect the same grammar and input restrictions as the writer.
             try:
                 with open(os.path.join(self.folder, "task.md"), encoding="utf-8") as task_file:

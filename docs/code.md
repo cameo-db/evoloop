@@ -525,11 +525,11 @@ The strategist, and the spend governor.
 | [`facts(store, agents, view, settings, why)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L123) |  |
 | [`menu(settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L162) |  |
 | [`meet(store, agents, view, settings, why)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L170) | One meeting: the decisions as the agent gave them. |
-| [`person_set(ledger, key)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L196) | Whether the person had the last word on a setting during the run: they changed it, a part of it (`schedule.local_mix.edit` for `schedule.local_mix`), or something it followed from (a change of the run type or of the budget that moved it). |
-| [`number(value)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L210) |  |
-| [`work_out(decision, view, settings, ledger, anchor, approving)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L214) | A decision turned into what it would do: (why it is refused, its effects, why it must wait). |
-| [`score(view, entry, horizon)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L331) | Score the forecast, including work already in flight. |
-| [`govern(agents, view, settings, store)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L372) | The next step that makes the run cheaper, when it is on course to pass the spend cap, or None. |
+| [`person_set(ledger, key)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L195) | Whether the person had the last word on a setting during the run: they changed it, a part of it (`schedule.local_mix.edit` for `schedule.local_mix`), or something it followed from (a change of the run type or of the budget that moved it). |
+| [`number(value)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L209) |  |
+| [`work_out(decision, view, settings, ledger, anchor, approving)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L213) | A decision turned into what it would do: (why it is refused, its effects, why it must wait). |
+| [`score(view, entry, horizon)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L330) | Score the forecast, including work already in flight. |
+| [`govern(agents, view, settings, store)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/strategist.py#L371) | The next step that makes the run cheaper, when it is on course to pass the spend cap, or None. |
 
 ## `approaches.py` { #m-approaches-py }
 
@@ -732,9 +732,9 @@ Backend: Claude Code run non-interactively as a subprocess, with no tools.
 
 | Name | What it does |
 |---|---|
-| [`build_argv(binary, system, model, effort)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/claude_code.py#L17) |  |
-| [`parse_output(stdout)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/claude_code.py#L29) | The reply text and token counts from `claude --print --output-format json`. |
-| [`class ClaudeCodeBackend`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/claude_code.py#L57) |  |
+| [`build_argv(binary, system, model, effort)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/claude_code.py#L18) |  |
+| [`parse_output(stdout)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/claude_code.py#L53) | The reply text and token counts from `claude --print --output-format json`. |
+| [`class ClaudeCodeBackend`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/claude_code.py#L87) |  |
 
 ## `model/codex_cli.py` { #m-model-codex-cli-py }
 

@@ -824,10 +824,10 @@ class Controller:
         if free <= 0 or self.pending or self.blocked:
             return
         committed = len(in_flight) + len(self.designing)
-        # Keep the forecast window that justified a CLI meeting available for
+        # Keep the forecast window that justified an active meeting available for
         # its direction. A finished future still needs strategy_turn to apply it
         # before a writer can see the note, even with a single worker.
-        if self.settings["agents"]["backend"] in form.CLI_BACKENDS and self.settings["strategist"]["mode"] == "act" \
+        if self.settings["strategist"]["mode"] == "act" \
                 and any(kind == "strategist" for kind, _, _ in self.side):
             funded -= int(self.settings["strategist"]["horizon"])
         # On a busy cluster nothing more is written while `compute.max_waiting` jobs await their first start.
@@ -1220,7 +1220,7 @@ class Controller:
             why = "no rise in the best score for %d designs" % stuck
         # Outstanding writers and submitted jobs cannot be steered retroactively.
         # Require a full window of unreserved evaluations at meeting dispatch.
-        if self.settings["agents"]["backend"] in form.CLI_BACKENDS:
+        if s["mode"] == "act" or self.settings["agents"]["backend"] in form.CLI_BACKENDS:
             unreserved = self.funded_slots(view) - len(view.in_flight()) - len(self.designing)
             if unreserved < int(s["horizon"]):
                 return

@@ -3,6 +3,13 @@
 Which model the agents run on, and how hard it reasons, are settings with defaults. You can change
 them when you set a search up and while it runs, for every role at once or role by role.
 
+## Claude Code
+
+Set `agents.backend` to `claude_code` and sign in with `claude auth login` on the controller.
+If a session expires, sign in again and resume the same run. An explicit sign-in refusal without
+reported usage pauses the search without consuming a call. A failed request that reports usage
+counts toward the budget. EvoLoop keeps the reported cost and omits raw CLI error text from the log.
+
 ## Codex CLI
 
 To use an authenticated `codex` executable on the controller's path, add these settings to the brief.

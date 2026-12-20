@@ -9,9 +9,10 @@ import json
 import shutil
 import subprocess
 import tempfile
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
-from .base import QUOTA_PATTERN, ModelError, QuotaExhausted, TransientError, quota_reset_time
+from ..store import finite_number
+from .base import BackendUnavailable, QUOTA_PATTERN, ModelError, QuotaExhausted, TransientError, quota_reset_time
 
 
 def build_argv(binary: str, system: str, model: Any = None, effort: Any = None) -> List[str]:
@@ -26,32 +27,61 @@ def build_argv(binary: str, system: str, model: Any = None, effort: Any = None) 
     return argv
 
 
+def _failure(detail: str, status: Any = None, usage: Optional[Dict[str, Any]] = None) -> ModelError:
+    """Classify failed turns without copying provider diagnostics to logs or the run ledger."""
+    # A session can expire between the CLI's status check and the request. Never
+    # release a call if the provider says it already consumed tokens or money.
+    spent = usage and any(usage.get(k) for k in ("input_tokens", "output_tokens", "cost_usd"))
+    if not spent:
+        lower = detail.lower()
+        if status == 401 or any(phrase in lower for phrase in (
+                "not logged in", "not signed in", "please run /login", "authentication required",
+                "invalid api key", "this login reached its time limit and cannot be renewed")):
+            return BackendUnavailable("Claude Code login required. Run 'claude auth login' and resume the search.")
+        if status == 402 or QUOTA_PATTERN.search(detail):
+            return QuotaExhausted("Claude Code account usage limit reached", quota_reset_time(detail))
+    # A retry replaces the previous attempt's usage. Do not discard a billed turn.
+    if not spent and (status in (408, 409, 429) or (isinstance(status, int) and status >= 500)):
+        error = TransientError("Claude Code reported a temporary service error.")
+    else:
+        error = ModelError("Claude Code request failed. Check the CLI, account and model settings.")
+    if usage:
+        error.usage = usage
+    return error
+
+
 def parse_output(stdout: str) -> Tuple[str, Dict[str, Any]]:
     """The reply text and token counts from `claude --print --output-format json`."""
     try:
         data = json.loads(stdout)
-    except ValueError:
-        raise ModelError("claude returned output that is not JSON: %r" % stdout[:200])
+    except (ValueError, RecursionError):
+        raise ModelError("Claude Code returned invalid JSON.") from None
     if isinstance(data, list):  # some versions print the whole event list
         data = next((item for item in reversed(data) if isinstance(item, dict) and item.get("type") == "result"),
                     None)
     if not isinstance(data, dict) or data.get("type") != "result":
         raise ModelError("claude output has no result object")
-    if data.get("is_error") or data.get("subtype") != "success":
-        status = data.get("api_error_status")
-        message = "claude reported an error (%s): %s" % (data.get("subtype"), str(data.get("result"))[:300])
-        if status == 402 or QUOTA_PATTERN.search(str(data.get("result") or "")):
-            raise QuotaExhausted(message, quota_reset_time(str(data.get("result") or "")))
-        if status in (408, 409, 429) or (isinstance(status, int) and status >= 500):
-            raise TransientError(message)
-        raise ModelError(message)
     usage = data.get("usage") or {}
-    tokens_in = sum(usage.get(key) or 0 for key in
-                    ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
     models = data.get("modelUsage") or {}
+    cost = data.get("total_cost_usd")
+    input_keys = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+    if not isinstance(usage, dict) or not isinstance(models, dict):
+        raise ModelError("Claude Code returned invalid usage data.")
+    for key in (*input_keys, "output_tokens"):
+        value = usage.get(key)
+        if value is not None and (type(value) is not int or value < 0):
+            raise ModelError("Claude Code returned an invalid token count.")
+    if cost is not None and (not finite_number(cost) or cost < 0):
+        raise ModelError("Claude Code returned an invalid cost.")
+    if any(not isinstance(m, dict) or not finite_number(m.get("costUSD") or 0) for m in models.values()):
+        raise ModelError("Claude Code returned invalid model usage.")
+    tokens_in = sum(usage.get(key) or 0 for key in input_keys)
     main = max(models, key=lambda name: models[name].get("costUSD") or 0) if models else None
-    return str(data.get("result") or ""), {"input_tokens": tokens_in, "output_tokens": usage.get("output_tokens"),
-                                           "cost_usd": data.get("total_cost_usd"), "model": main}
+    measured = {"input_tokens": tokens_in, "output_tokens": usage.get("output_tokens"), "cost_usd": cost, "model": main}
+    result = str(data.get("result") or "")
+    if data.get("is_error") or data.get("subtype") != "success":
+        raise _failure(result, data.get("api_error_status"), measured)
+    return result, measured
 
 
 class ClaudeCodeBackend:
@@ -64,14 +94,14 @@ class ClaudeCodeBackend:
         argv = build_argv(self.binary, system, self.cfg.model_for(role), getattr(self.cfg, "effort_for", lambda _: None)(role))
         with tempfile.TemporaryDirectory(prefix="evoloop-cc-") as cwd:  # no project context is picked up
             try:
-                done = subprocess.run(argv, input=user, capture_output=True, text=True, cwd=cwd,
-                                      timeout=float(self.cfg.model.call_timeout_seconds))
-            except FileNotFoundError:
-                raise ModelError("the `claude` binary was not found on PATH")
+                done = subprocess.run(argv, input=user, capture_output=True, encoding="utf-8", errors="replace",
+                                      cwd=cwd, timeout=float(self.cfg.model.call_timeout_seconds))
+            except (FileNotFoundError, PermissionError):
+                raise BackendUnavailable("Cannot start Claude Code. Check 'claude' on PATH and resume the search.") from None
             except subprocess.TimeoutExpired:
-                raise TransientError("claude timed out")
+                raise TransientError("Claude Code timed out.") from None
+            except OSError:
+                raise ModelError("Claude Code could not start the request.") from None
         if not done.stdout.strip():
-            if QUOTA_PATTERN.search(done.stderr or ""):
-                raise QuotaExhausted("claude: %s" % done.stderr[-300:], quota_reset_time(done.stderr))
-            raise ModelError("claude exited with code %s: %s" % (done.returncode, done.stderr[-300:]))
+            raise _failure(done.stderr or "")
         return parse_output(done.stdout)

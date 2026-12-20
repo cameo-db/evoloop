@@ -29,6 +29,13 @@ It is shown facts that code has worked out: how long since the best score rose, 
 has gained, how varied the recent designs are, the budget left, what the agents have cost, its own
 earlier decisions and what followed them, and your notes.
 
+The analyst and strategist receive the task instructions that the writer sees. The strategist
+also sees recent lessons and changes behind the leading designs.
+
+In `act` mode, a scheduled meeting requires enough uncommitted evaluations for its forecast
+window (`strategist.horizon`). The controller keeps that many slots open until it has handled
+the decision. Other work can continue. A failed meeting releases the slots.
+
 ## Actions
 
 It may make up to two changes at a time, each of a different kind.
