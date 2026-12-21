@@ -23,6 +23,7 @@ import math
 import os
 import threading
 import time
+from functools import cached_property
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 STREAMS = ("models", "recipes", "runs", "ledger", "calls", "knowledge", "questions", "reviews", "analysis_receipts")
@@ -57,6 +58,19 @@ class Store:
         self.dir = run_dir
         os.makedirs(run_dir, exist_ok=True)
         self._lock = threading.Lock()
+
+    @cached_property
+    def block_files(self) -> Dict[str, str]:
+        """Find block languages when reviewing a run without its original designer."""
+        from . import space
+        runs = os.path.dirname(os.path.abspath(self.dir))
+        if os.path.basename(runs) != "runs":
+            return {}
+        try:
+            table = space.table(os.path.join(os.path.dirname(runs), "base"))
+        except space.SpaceError:
+            return {}
+        return {name: block["file"] for name, block in table.items()}
 
     def path(self, stream: str) -> str:
         return os.path.join(self.dir, stream + ".jsonl")

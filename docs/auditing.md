@@ -18,9 +18,12 @@ of proposals that were not chosen, is in `replies/`.
 
 ## Evidence for lessons
 
-For small designs, the analyst sees the saved contents of the open blocks for each candidate.
+The analyst sees small saved designs from the current batch, its parents and comparisons,
+then the leaderboard, within a shared size limit. Only open blocks are included.
 When a design is too large or unavailable, the analyst sees any writer description marked as
 unverified. A writer can describe a draft that differs from the design actually evaluated.
+Writers see the supplied parent and inspiration blocks without a competing description.
+The strategist sees leading scores with any writer descriptions marked as unverified.
 
 The analyst can select an observation as `supported` when the same alternative scores better
 in at least two lineages. The loop compares each child with its direct parent
@@ -30,9 +33,17 @@ exceed the noise floor. A contrary result or a tie prevents support, even in an 
 
 For example, two different functions might both change `width = 4` to `width = 8`.
 The loop checks that the text occurs once in each version and that replacing it reproduces
-the entire child exactly. It includes nearby identifiers in the match. The rest of the block
-must differ across comparisons beyond spacing. This also works for searches with just one
-marked block. Ambiguous edits and broader interpretations stay tentative.
+the entire child exactly. It includes nearby identifiers in the match. For Python files
+it checks the enclosing field, call and argument position. Differences in Python comments
+or formatting alone cannot establish separate backgrounds. For other syntax it requires
+matching tokens before the fragment. Competing spellings of an edit that differ only in
+spacing leave the observation tentative, so a reverse result cannot disappear on reformatting.
+
+For a single short Python assignment, the loop can also recognize the same operation applied
+to different expressions. For example, changing both `score = x + y` and `score = max(a, b)`
+to divide their whole values by `cost` gives the comparison `score = prior_value / cost`.
+The original expression must occur exactly once, unchanged, as a direct operand of a binary
+operation or the sole argument of a call. The assignment target and the operation must match.
 
 A gain going from 4 to 8 and a loss going from 8 to 4 both favor 8. For such comparisons,
 `reversed` marks pairs that ran in the opposite direction to the first. The parent and child
@@ -44,6 +55,10 @@ Runs with inherited checkpoints, baselines, imports, repeat fits and crossovers 
 The analyst sees older results and partial scores marked as noncomparable. Cached scores are labeled.
 Each pair shows its scores and signed gain. A positive gain means better even for a metric being minimized.
 For support it must copy the measured observation and cite every run in the comparisons.
+If any citation is missing, malformed or outside the runs shown to the analyst, the entire
+lesson stays in the raw reply and is withheld from subsequent agents.
+When the analyst selects the same supported edit again with more evidence, agents and the
+study see the latest verified version once. The original records remain in the log.
 Explanations and broader claims stay `tentative`. Replication within a search cannot establish
 causation or predict how the change will perform on new data.
 

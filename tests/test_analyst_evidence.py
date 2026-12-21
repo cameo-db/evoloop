@@ -3,7 +3,8 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
-from evoloop import audit, space, study
+from evoloop import audit, space, strategist, study
+from evoloop.store import Store
 from test_core import Scratch, row, view_of
 
 
@@ -44,7 +45,8 @@ class AnalystEvidence(Scratch):
         with patch.object(c.agents.client.backend, "call", side_effect=select):
             assert audit.analyse(c.store, c.agents, c.designer, view, c.settings, since)
         rows = audit.lessons(c.store, view)
-        assert [r["status"] for r in rows] == ["supported"] + ["tentative"] * 5
+        assert [r["status"] for r in rows] == ["supported"] + ["tentative"] * 4
+        assert c.store.read("calls")[-1]["output"]["lessons"][3]["evidence"][-1] == "R999"
         return rows[0]
 
     def test_cross_batch_pairs_shown_in_full_even_below_leaderboard(self):
@@ -58,6 +60,36 @@ class AnalystEvidence(Scratch):
         assert lesson["evidence"] == ["R1", "R2", "R15", "R16"]
         assert set(lesson["evidence"]) <= set(self.c.store.read("calls")[0]["runs_shown"])
         assert [p["lineage"] for p in lesson["comparisons"]] == ["L1", "L15"]
+
+    def test_below_leaderboard_comparisons_link_runs_to_their_saved_designs(self):
+        old, current = self.pair(1), self.pair(15)
+        view = view_of(*old, *(row(i, .9) for i in range(3, 15)), *current)
+        c = self.c
+        with patch.object(c.agents, "call", return_value={"lessons": []}) as backend:
+            assert audit.analyse(c.store, c.agents, c.designer, view, c.settings, 15)
+        context = backend.call_args.args[1]
+        assert context["comparison_candidates"] == {"R1": "C1", "R2": "C2", "R15": "C15"}
+        assert context["recorded_blocks"] == {r["candidate"]: {"compute": f"x = {n}"}
+                                              for pair in (old, current) for n, r in enumerate(pair, 1)}
+        assert set(audit.analyst_runs_shown(context)) == {"R1", "R2", "R15", "R16", *(f"R{i}" for i in range(3, 13))}
+
+    def test_writer_and_strategist_cannot_mistake_drafts_for_stored_blocks(self):
+        c = self.c
+        old, current = self.pair(1)
+        current["history"]["change_summary"] = "Discarded draft"
+        old["history"]["change_summary"] = "Old description"
+        view = view_of(old, current)
+        req = dict(allowed={"compute": "structure"}, move="structural_change", mode="local")
+        writer = c.designer.context(req, view, c.settings, ["C2"])
+        assert writer["parents"][0]["blocks"] == {"compute": "x = 2"}
+        assert "Discarded draft" not in json.dumps(writer)
+        assert writer["recent"][0]["unverified_writer_summary"] == "Old description"
+        assert writer["leaderboard"][1]["unverified_writer_summary"] == "Old description"
+        with patch.object(c.agents, "call", return_value={"decisions": []}) as backend:
+            strategist.meet(c.store, c.agents, view, c.settings, "review")
+        leader = backend.call_args.args[1]["leading_changes"][0]
+        assert leader == {"candidate": "C2", "score": .6, "unverified_writer_summary": "Discarded draft"}
+        assert current["history"]["change_summary"] == "Discarded draft"
 
     def test_analyst_sees_the_committed_design_instead_of_a_discarded_draft(self):
         old, current = self.pair(1)
@@ -179,6 +211,104 @@ class AnalystEvidence(Scratch):
             for run, size in zip(pair, (4, 8)):
                 self.save(run, compute=f"score = scale * ({field} + {size})")
         assert not audit._replications(self.c.store, view_of(*first, *second))
+
+    def edited_pair(self, first, template, *, reverse=False):
+        pair = self.pair(first)
+        for run, size in zip(pair, (8, 4) if reverse else (4, 8)):
+            self.save(run, compute=template.format(size))
+        return pair
+
+    def test_unrelated_fields_calls_and_argument_positions_cannot_replicate(self):
+        for a, b in [
+            ("left.width = {}", "right.width = {}"),
+            ("train(x, y, {})", "split(x, y, {})"),
+            ("fit(a, width={})", "sample(a, width={})"),
+            ("first.fit(a, width={})", "second.fit(b, width={})"),
+            ("fit(a, alpha=x * (width + {}))", "fit(b, beta=x * (width + {}))"),
+            ("fit(a, x, {})", "fit(b, c, x, {})"),
+            ("fit(a, width={})  # first", "fit(a, width={})  # second"),
+        ]:
+            with self.subTest(a=a, b=b):
+                runs = [*self.edited_pair(1, a), *self.edited_pair(3, b)]
+                assert not audit._replications(self.c.store, view_of(*runs))
+
+    def test_spacing_cannot_hide_conflicting_reverse_edit(self):
+        runs = [*self.edited_pair(1, "fit(a, width={})"), *self.edited_pair(3, "fit(b, width={})")]
+        self.analyse(view_of(*runs))
+        reverse = self.edited_pair(5, "fit(c, width = {})", reverse=True)
+        current = view_of(*runs, *reverse)
+        assert not audit._replications(self.c.store, current)
+        assert audit.lessons(self.c.store, current)[0]["status"] == "tentative"
+
+    def test_same_operation_on_distinct_complete_expressions(self):
+        def example(first, expression, *, factor="cost", score=.6):
+            pair = self.pair(first, after=score)
+            self.save(pair[0], compute=f"score = {expression}")
+            self.save(pair[1], compute=f"score = ({expression}) / (1 + {factor})")
+            return pair
+
+        runs = [*example(1, "x + y"), *example(3, "max(p, q)"), *example(5, "z", factor="delay")]
+        lesson = self.analyse(view_of(*runs), since=3)
+        assert lesson["evidence"] == ["R1", "R2", "R3", "R4"]
+        assert "prior_value / (1 + cost)" in lesson["statement"]
+        assert "delay" not in lesson["statement"]
+        assert audit.lessons(Store(self.c.store.dir), view_of(*runs))[0] == lesson
+        assert audit.lessons(self.c.store, view_of(*runs, *example(7, "a * b", score=.39)))[0]["status"] == "tentative"
+
+    def test_matching_an_outer_operation_requires_a_unique_unchanged_operand(self):
+        for old, new in [
+            ("v = a + b", "v = a + b * weight"),
+            ("v = a + b", "v = (a - b) * weight"),
+            ("v = a", "v = a + a"),
+            ("v = a", "other = normalize(a)"),
+            ("v = a", "v = normalize(a)\nx = 1"),
+            ("v = a", "v = a * prior_value"),
+        ]:
+            assert space.expression_edit(old, new) is None
+        forward = space.expression_edit("v = a + b", "v = normalize(a + b)")
+        reverse = space.expression_edit("v = normalize(a + b)", "v = a + b")
+        assert forward and reverse and forward[0] == tuple(reversed(reverse[0]))
+
+    def test_text_fragment_cannot_bypass_disagreement_on_the_same_outer_operation(self):
+        runs = []
+        for i, name in enumerate(("x", "y", "z")):
+            pair = self.pair(2 * i + 1)
+            expr = f"{name} * time"
+            versions = (expr, f"{expr} / cost") if i < 2 else (f"({expr}) / cost", expr)
+            for run, value in zip(pair, versions):
+                self.save(run, compute=f"result = {value}")
+            runs.extend(pair)
+        assert len(audit._replications(self.c.store, view_of(*runs[:4]))) == 1
+        assert not audit._replications(self.c.store, view_of(*runs))
+
+    def test_non_python_comments_cannot_become_division_evidence(self):
+        self.c.store.block_files["compute"] = "rule.js"
+        runs = []
+        for i, name in enumerate(("x", "y")):
+            pair = self.pair(2 * i + 1)
+            for run, suffix in zip(pair, ("", " // increase")):
+                self.save(run, compute=f"result = {name}{suffix}")
+            runs.extend(pair)
+        assert not audit._replications(self.c.store, view_of(*runs))
+
+    def test_whole_block_repetition_needs_a_real_difference_elsewhere(self):
+        self.c.store.block_files["other"] = "other.py"
+        first, second = self.pair(1), self.pair(3)
+        for run, value in zip(second, (1, 2)):
+            self.save(run, compute=f"x = {value}", other="y=1  # copy")
+        assert not audit._replications(self.c.store, view_of(*first, *second))
+
+    def test_new_confirmation_replaces_previous_version_for_readers_only(self):
+        runs = [*self.pair(1), *self.pair(3)]
+        self.analyse(view_of(*runs))
+        current = view_of(*runs, *self.pair(5))
+        fact, = audit._replications(self.c.store, current)
+        self.c.store.append("knowledge", dict(fact, id="K6", status="supported"))
+        lessons = audit.lessons(self.c.store, current)
+        assert [l["id"] for l in lessons if l["status"] == "supported"] == ["K6"]
+        assert len(lessons) == 5
+        assert len(self.c.store.read("knowledge")) == 6
+        assert study.build(self.c, current)["experiment"]["conclusions"]["findings"] == [fact["statement"]]
 
     def test_spacing_alone_cannot_create_a_second_background(self):
         first, second = self.pair(1), self.pair(3)

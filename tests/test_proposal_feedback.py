@@ -82,3 +82,38 @@ def test_plain_checks_cannot_echo_raw_rejection_messages(controller):
     collect(c, "width = 8")
     context = next_writer(c)
     assert "rejected_proposals_to_avoid" not in context and "PRIVATE" not in json.dumps(context)
+
+
+def test_exact_copies_use_saved_designs_without_a_validator(controller):
+    c = controller
+    c.designer.proposal_check = None
+    collect(c, "width = 8")
+    collect(c, "width = 8  ", "width = 16")
+    assert next_writer(c)["rejected_proposals_to_avoid"] == [
+        {"duplicate_of": "C1", "blocks": {"model": "width = 8"}}]
+    view = collect(c, "width = 16", "width = 8", "width = 8")
+    assert view.runs["R3"]["history"]["proposal_feedback"] == [{"duplicate_of": "C2"}, {"duplicate_of": "C1"}]
+    assert [item["duplicate_of"] for item in next_writer(c)["rejected_proposals_to_avoid"]] == ["C2", "C1"]
+    assert "PRIVATE" not in json.dumps(next_writer(c)["rejected_proposals_to_avoid"])
+    assert len(c.pending) == 2
+    c.settings["_period"] = 1
+    assert "rejected_proposals_to_avoid" not in next_writer(c)
+
+
+def test_exact_copy_feedback_checks_scope_size_and_provenance(controller):
+    c = controller
+    c.designer.proposal_check = None
+    collect(c, "width = 8")
+    large = "width = 16" + " " * 1100
+    collect(c, large)
+    collect(c, large, "width = 8")
+    c.store.append("runs", dict(id="R4", purpose="not_run", performance={"status": "not_run"},
+                                history={"proposal_feedback": [{"duplicate_of": "../PRIVATE"}, {"duplicate_of": "C999"},
+                                         {"duplicate_of": "C1", "blocks": {"model": "PRIVATE"}}]}))
+    assert next_writer(c)["rejected_proposals_to_avoid"] == [
+        {"duplicate_of": "C2"}, {"duplicate_of": "C1", "blocks": {"model": "width = 8"}}]
+    c.settings["space"]["roles"] = {"model": "fixed"}
+    feedback = c.designer.proposal_feedback(c.view(), {"model": "structure"}, c.settings)
+    assert feedback == [{"duplicate_of": "C2"}, {"duplicate_of": "C1"}]
+    with patch.object(c.designer, "blocks", return_value={"model": "width = 123"}):
+        assert not c.designer.proposal_feedback(c.view(), {"model": "structure"}, c.settings)

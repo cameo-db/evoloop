@@ -217,14 +217,32 @@ def analysis_results(view: View) -> List[Dict[str, Any]]:
     return sorted(seen, key=lambda r: r.get("ended", 0))
 
 
-def _show_designs(context: dict, designer: Any, settings: dict) -> None:
+def label_summaries(rows: List[dict], shown: set) -> None:
+    """Prefer the blocks in this prompt to a writer's description of a possibly discarded draft."""
+    for row in rows:
+        if row.get("change"):
+            summary = row.pop("change")
+            if row.get("candidate") not in shown:
+                row["unverified_writer_summary"] = summary
+
+
+def _show_designs(context: dict, designer: Any, settings: dict, view: View) -> None:
     """Show the committed open blocks once per candidate. Writer descriptions can refer to discarded drafts."""
     allowed = space.open_blocks(designer.table, settings)
     remaining = 12000
     saved: Dict[str, dict] = {}
     seen = set()
-    for row in context["results"] + context.get("parent_results", []) + context["leaderboard"]:
-        cid = row.get("candidate")
+    recent = context["results"] + context.get("parent_results", [])
+    rows = recent + context["leaderboard"]
+    # A comparison can carry a score without a result row, even for a direct parent.
+    present = {row.get("run") for row in rows}
+    extra = {rid: view.runs[rid]["candidate"] for fact in context["replicated_changes"]
+             for rid in fact["evidence"] if rid not in present}
+    if extra:
+        context["comparison_candidates"] = extra
+    candidates = [r.get("candidate") for r in recent] + list(extra.values())
+    candidates.extend(r.get("candidate") for r in context["leaderboard"])
+    for cid in candidates:
         if isinstance(cid, str) and cid.isidentifier() and cid not in seen and remaining > 0:
             seen.add(cid)
             blocks = designer.blocks(cid)
@@ -234,25 +252,38 @@ def _show_designs(context: dict, designer: Any, settings: dict) -> None:
                 if size <= min(remaining, 1000):
                     saved[cid] = opened
                     remaining -= size
-        if row.get("change"):
-            summary = row.pop("change")
-            if cid not in saved:
-                row["unverified_writer_summary"] = summary
+    label_summaries(rows, set(saved))
     if saved:
         context["recorded_blocks"] = saved
 
 
+def _blocks(store: Store, run: dict) -> Optional[dict]:
+    blocks = read_json(os.path.join(store.dir, "candidates", run["candidate"], "blocks.json"))
+    if isinstance(blocks, dict) and all(isinstance(text, str) for text in blocks.values()):
+        return blocks
+    return None
+
+
+def _design_shape(store: Store, run: dict) -> Optional[tuple]:
+    """Reject lookalike backgrounds when whole blocks or settings recur across designs."""
+    shapes = []
+    for name, text in sorted((_blocks(store, run) or {}).items()):
+        _, shape = space.edit_context(text, None, store.block_files.get(name, "").endswith(".py"))
+        if shape is None:
+            return None
+        shapes.append((name, shape))
+    return tuple(shapes) if shapes else None
+
+
 def _change(store: Store, parent: dict, child: dict) -> Optional[tuple]:
     """Identify the edit from the saved designs, independently of the writer's account."""
-    a, b = (read_json(os.path.join(store.dir, "candidates", r["candidate"], "blocks.json")) for r in (parent, child))
-    if not isinstance(a, dict) or not isinstance(b, dict) or a.keys() != b.keys():
+    a, b = _blocks(store, parent), _blocks(store, child)
+    if a is None or b is None or a.keys() != b.keys():
         return None
     changed = [name for name in a if a[name] != b[name]]
     if len(changed) != 1:
         return None
     name, = changed
-    if not isinstance(a[name], str) or not isinstance(b[name], str):
-        return None
     before, after = parent.get("settings"), child.get("settings")
     if before == after:
         return ("block", name, a[name], b[name])
@@ -290,7 +321,8 @@ def _replications(store: Store, view: View) -> List[dict]:
                 sources["frozen"], sources["adapter"], sources["command"])
 
     groups: Dict[str, List[dict]] = {}
-    backgrounds: Dict[str, set] = {}
+    fragments: Dict[str, list] = {}
+    operands: Dict[str, set] = {}
 
     def record(change: tuple, pair: dict) -> str:
         # Keep actual parent, child and gain. Only the comparison between alternatives is aligned.
@@ -323,20 +355,42 @@ def _replications(store: Store, view: View) -> List[dict]:
             # Whole-block matches require distinct designs to differ in some other block.
             # A literal edit can also recur against different backgrounds within one block.
             if change[0] == "block":
+                python = store.block_files.get(change[1], "").endswith(".py")
+                operation = space.expression_edit(change[2], change[3]) if python else None
+                if operation:
+                    edit, original = operation
+                    key = record(("assignment", change[1], *edit), pair)
+                    operands.setdefault(key, set()).add(original)
+                    continue  # A narrower text match must not bypass contrary assignment results.
                 edit = space.local_edit(change[2], change[3])
                 if edit:
                     key = record(("fragment", change[1], *edit), pair)
-                    backgrounds.setdefault(key, set()).update(tuple(space.TOKEN.findall(text)) for text in change[2:])
+                    fragments.setdefault(key, []).extend((text, part, python) for text, part in zip(change[2:], edit))
 
+    # Formatting variants can hide a contrary pair. They can veto support, never establish it.
+    spellings: Dict[tuple, set] = {}
+    for edit in groups:
+        kind, name, old, new = json.loads(edit)
+        if kind in ("fragment", "block"):
+            tokens = frozenset(tuple(space.TOKEN.findall(text)) for text in (old, new))
+            spellings.setdefault((kind, name, tokens), set()).add(edit)
+    ambiguous = {key for variants in spellings.values() if len(variants) > 1 for key in variants}
     facts = []
     for edit, pairs in groups.items():
-        if len({p["lineage"] for p in pairs}) < 2:
+        if edit in ambiguous or len({p["lineage"] for p in pairs}) < 2:
             continue
         ids = [p[key] for p in pairs for key in ("parent", "child")]
-        if edit in backgrounds and len(backgrounds[edit]) != len(ids):
-            # Repeating the same block, even respaced, cannot establish two different backgrounds.
+        if edit in operands and len(operands[edit]) != len(pairs):
             continue
+        if edit in fragments:
+            sites, backgrounds = zip(*(space.edit_context(*item) for item in fragments[edit]))
+            if len(set(sites)) != 1 or None in backgrounds or len(set(backgrounds)) != len(ids):
+                continue
         runs = [view.runs[rid] for rid in ids]
+        if edit not in fragments and edit not in operands:
+            shapes = {_design_shape(store, r) for r in runs}
+            if None in shapes or len(shapes) != len(ids):
+                continue
         if (len({r.get("key") or r["candidate"] for r in runs}) != len(ids)
                 or any(protocol(r) != protocol(runs[0]) for r in runs)):
             continue
@@ -350,7 +404,7 @@ def _replications(store: Store, view: View) -> List[dict]:
         if len(detail) > 150:
             detail = "(edit %s)" % digest[:12]
         effect = "improved" if sign > 0 else "worsened"
-        what = "text in block" if kind == "fragment" else kind
+        what = {"fragment": "text in block", "assignment": "assignment in block"}.get(kind, kind)
         statement = "The objective %s in separate lineages after changing %s %r %s." % (effect, what, name, detail)
         if any(p.get("reversed") for p in pairs):
             better, worse = (new, old) if sign > 0 else (old, new)
@@ -388,7 +442,9 @@ def lessons(store: Store, view: View, facts: Optional[List[dict]] = None) -> Lis
                     and row.get("evidence") == [p[key] for p in cited for key in ("parent", "child")]):
                 continue
         row["status"] = "tentative"
-    return rows
+    # Keep the most recent verified evidence once per edit. The ledger retains every analyst turn.
+    latest = {r["edit"]: r for r in rows if r["status"] == "supported"}
+    return [r for r in rows if r["status"] != "supported" or latest[r["edit"]] is r]
 
 
 def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: Dict[str, Any], since: int) -> bool:
@@ -413,7 +469,7 @@ def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: D
         "lessons_so_far": [{"id": l["id"], "statement": l["statement"], "status": l["status"]}
                            for l in lessons(store, view, facts)][-30:]}
     _parent_results(context, runs, view)
-    _show_designs(context, designer, settings)
+    _show_designs(context, designer, settings, view)
     if settings["variation"].get("approaches") == "evolve":
         from . import approaches
         context["approaches"] = [{k: row[k] for k in ("id", "text", "by", "status", "designs", "finished", "win_rate")}
@@ -428,15 +484,15 @@ def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: D
     for lesson in output.get("lessons") or []:
         if isinstance(lesson, dict) and lesson.get("statement"):
             cited = lesson.get("evidence")
-            if not isinstance(cited, list):
+            if not isinstance(cited, list) or not cited:
                 continue
-            evidence = [e for e in cited if isinstance(e, str) and e in visible and e in view.runs]
-            if not evidence:  # Preserve the raw reply, but do not teach an ungrounded claim.
+            if not all(isinstance(e, str) and e in visible and e in view.runs for e in cited):
+                # Dropping one citation can change the meaning of the claim. Keep only the raw reply.
                 continue
-            record = dict(statement=str(lesson["statement"])[:600], status="tentative", evidence=evidence)
-            if lesson.get("status") == "supported" and len(evidence) == len(cited):
+            record = dict(statement=str(lesson["statement"])[:600], status="tentative", evidence=cited)
+            if lesson.get("status") == "supported":
                 for fact in context["replicated_changes"]:
-                    if lesson["statement"] == fact["statement"] and sorted(evidence) == sorted(fact["evidence"]):
+                    if lesson["statement"] == fact["statement"] and sorted(cited) == sorted(fact["evidence"]):
                         record.update(fact, status="supported")
                         break
             store.append("knowledge", dict(record, id="K%d" % (len(store.read("knowledge")) + 1), call=output.get("_call")))

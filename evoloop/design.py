@@ -73,6 +73,7 @@ class Designer:
         self.folder, self.run_dir, self.store, self.agents = folder, run_dir, store, agents
         self.base, self.adapter = os.path.join(folder, "base"), os.path.join(folder, "adapter")
         self.table = space.table(self.base)
+        self.store.block_files = {name: block["file"] for name, block in self.table.items()}
         self.rng = random.Random(seed)
         self._text: Dict[str, str] = {}
         # Check proposed designs and imported seeds before they consume a job.
@@ -270,11 +271,12 @@ class Designer:
                 break
         return out
 
-    def proposal_feedback(self, view: View) -> List[Dict[str, Any]]:
-        """Only a project's trusted check can describe its refusals to later writers."""
+    def proposal_feedback(self, view: View, allowed: Optional[dict] = None,
+                          settings: Optional[dict] = None) -> List[Dict[str, Any]]:
+        """Show verified duplicate designs and any refusal summaries from a trusted project check."""
         describe = getattr(self.proposal_check, "refusal_feedback", None)
-        if not callable(describe):
-            return []
+        opened = space.open_blocks(self.table, settings) if settings else {}
+        seen = set()
         out = []
         for run in sorted(view.runs.values(), key=order, reverse=True):
             if run.get("period", 0) != view.period or run.get("purpose") not in ("search", "trial", "not_run"):
@@ -287,7 +289,24 @@ class Designer:
                     continue
                 # Rebuild from the safe fields after a restart. Never feed back
                 # performance.reason, not_chosen, or a provider's error message.
-                item = describe(entry.get("blocks"), entry.get("reason"))
+                if set(entry) == {"duplicate_of"}:
+                    cid = entry["duplicate_of"]
+                    if (not settings or not isinstance(cid, str) or not re.fullmatch(r"C[1-9][0-9]{0,15}", cid)
+                            or cid in seen or cid not in view.cands or order(view.run_of(cid)) >= order(run)):
+                        continue
+                    seen.add(cid)
+                    blocks = self.blocks(cid)
+                    if (not isinstance(blocks, dict) or not all(isinstance(blocks.get(n), str) for n in self.table)
+                            or self.keys(blocks, settings)["candidate"] != view.run_of(cid).get("key")):
+                        continue
+                    item = {"duplicate_of": cid}
+                    shown = {n: blocks[n] for n in opened if n in (allowed or {})}
+                    if shown and len(json.dumps(shown)) <= 1000:
+                        item["blocks"] = shown
+                elif callable(describe):
+                    item = describe(entry.get("blocks"), entry.get("reason"))
+                else:
+                    continue
                 if isinstance(item, dict) and item and item not in out:
                     out.append(item)
                     if len(out) == PROPOSAL_FEEDBACK_LIMIT:
@@ -362,7 +381,7 @@ class Designer:
             "in_training": in_training[-30:],
             "recent": recent,
         }
-        feedback = self.proposal_feedback(view)
+        feedback = self.proposal_feedback(view, allowed, settings)
         if feedback:
             context["rejected_proposals_to_avoid"] = feedback
         failures = self.check_failures(view, parents, 3 if level == "minimal" else CHECK_FAILURES_SHOWN)
@@ -371,6 +390,9 @@ class Designer:
         if request.get("inspirations"):
             context["inspirations"] = [dict(self.summary(view, c), blocks=shown(self.blocks(c)))
                                        for c in request["inspirations"]]
+        supplied = context["parents"] + context.get("inspirations", [])
+        audit.label_summaries(supplied + context["leaderboard"] + recent,
+                              {r["candidate"] for r in supplied if r.get("blocks")})
         if request.get("thin_cells"):
             context["thin_cells"] = request["thin_cells"]
         ideas = self.store.read("ideas") if request.get("mode") in ("new", "novel") and request.get("purpose") != "import" else []
@@ -508,9 +530,14 @@ class Designer:
             fault = unreadable or space.check(self.table, changed, request["allowed"], settings)
             blocks = dict(request["source"], **changed)
             checked = False
-            if fault is None and request.get("purpose") != "recheck" and self.keys(blocks, settings)["candidate"] in existing:
-                fault = "an exact copy of %s" % existing[self.keys(blocks, settings)["candidate"]]
+            duplicate = existing.get(self.keys(blocks, settings)["candidate"]) if fault is None else None
+            if duplicate and request.get("purpose") != "recheck":
+                fault = "an exact copy of %s" % duplicate
                 checked = bool(changed)
+                if checked and not callable(describe) and len(feedback) < PROPOSAL_FEEDBACK_LIMIT:
+                    item = {"duplicate_of": duplicate}
+                    if item not in feedback:
+                        feedback.append(item)
             if fault is None and not changed:
                 fault = "no block was returned"
             if not fault and self.proposal_check and (request.get("purpose") or "search") in ("search", "trial", "import"):

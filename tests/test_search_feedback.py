@@ -35,13 +35,14 @@ class SearchFeedback(Scratch):
         lessons = c.store.read("knowledge")
         self.assertTrue(all(l["status"] == "tentative" for l in lessons))
         self.assertTrue(all(l["evidence"] and "R42" not in l["evidence"] for l in lessons))
-        self.assertEqual(len(lessons), 6)
+        self.assertEqual([l["evidence"] for l in lessons], examples[:4])
 
     def test_unknown_result_below_leaderboard_cannot_be_cited(self):
         c = self.controller()
         v = view_of(*(row(i, i/20) for i in range(1, 14)))
-        lesson = dict(statement="Unsupported", status="supported", evidence=["R1", "R2"])
-        with patch.object(c.agents, "call", return_value=dict(lessons=[lesson])):
+        lessons = [dict(statement="Unsupported", status="supported", evidence=["R1", "R2"]),
+                   dict(statement="Mixed citations", status="tentative", evidence=["R1", "R13"])]
+        with patch.object(c.agents, "call", return_value=dict(lessons=lessons)):
             audit.analyse(c.store, c.agents, c.designer, v, c.settings, 12)
         self.assertFalse(c.store.read("knowledge"))
 

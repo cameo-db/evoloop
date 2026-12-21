@@ -25,6 +25,7 @@ import hashlib
 import os
 import re
 import shutil
+import textwrap
 from typing import Any, Dict, List, Optional, Tuple
 
 START = re.compile(r"^\s*(?:#|//)\s*EVOLVE-BLOCK-START\s+(.*?)\s*$")
@@ -335,6 +336,70 @@ def local_edit(old: str, new: str) -> Optional[Tuple[str, str]]:
             or old.replace(before, after, 1) != new):
         return None
     return before, after
+
+
+def edit_context(text: str, fragment: Optional[str], python: bool) -> tuple:
+    """Return the location of an optional fragment and a structural key for its block."""
+    source = textwrap.dedent(text)
+    prefix = source.partition(fragment)[0] if fragment else ""
+    if not python:
+        return tuple(TOKEN.findall(prefix)), tuple(TOKEN.findall(text))
+    try:
+        tree = ast.parse(source)
+        background = ast.dump(tree)
+    except (SyntaxError, ValueError, RecursionError):
+        return (), None  # An unreadable block cannot count as a distinct background.
+    if not fragment:
+        return (), background
+
+    # Python's column offsets count UTF-8 bytes. A fragment can start inside an attribute
+    # or after several arguments of an enclosing call, well beyond its nearest identifier.
+    position = (prefix.count("\n") + 1, len(prefix.rsplit("\n", 1)[-1].encode()))
+    site = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.keyword) and (node.lineno, node.col_offset) <= position < (node.end_lineno, node.end_col_offset):
+            site.append(("keyword", node.arg))
+        if not isinstance(node, (ast.Call, ast.Attribute, ast.Subscript)):
+            continue
+        owner = node.func if isinstance(node, ast.Call) else node.value
+        if (owner.end_lineno, owner.end_col_offset) <= position < (node.end_lineno, node.end_col_offset):
+            slot = sum((arg.end_lineno, arg.end_col_offset) <= position for arg in getattr(node, "args", ()))
+            site.append((type(node).__name__, ast.dump(owner), slot))
+    return tuple(site), background
+
+
+def expression_edit(old: str, new: str) -> Optional[tuple]:
+    """Recognize one operation added to or removed from an entire assignment value."""
+    if max(len(old), len(new)) > 1000 or "prior_value" in old + new:
+        return None
+    try:
+        (a,), (b,) = (ast.parse(text.strip()).body for text in (old, new))
+        if not all(isinstance(x, ast.Assign) and len(x.targets) == 1 and isinstance(x.targets[0], ast.Name)
+                   for x in (a, b)) or a.targets[0].id != b.targets[0].id:
+            return None
+        for inner, outer in ((a.value, b.value), (b.value, a.value)):
+            if not isinstance(outer, (ast.BinOp, ast.Call)):
+                continue
+            original = ast.dump(inner)
+            # Compare only direct operands and serialize each tree a bounded number of times.
+            if ast.dump(outer).count(original) != 1:
+                continue
+            marker = ast.Name(id="prior_value", ctx=ast.Load())
+            if (isinstance(outer, ast.Call) and len(outer.args) == 1 and not outer.keywords
+                    and ast.dump(outer.args[0]) == original):
+                outer.args[0] = marker
+            elif isinstance(outer, ast.BinOp) and ast.dump(outer.left) == original:
+                outer.left = marker
+            elif isinstance(outer, ast.BinOp) and ast.dump(outer.right) == original:
+                outer.right = marker
+            else:
+                continue
+            target = a.targets[0].id + " = "
+            edit = (target + marker.id, target + ast.unparse(outer))
+            return (edit if inner is a.value else edit[::-1]), original
+    except (SyntaxError, ValueError, RecursionError):
+        pass
+    return None
 
 
 def shingles(text: str, width: int = 3) -> frozenset:

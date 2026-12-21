@@ -58,6 +58,10 @@ later writers. Return `None` to omit feedback or a dictionary with `blocks` and 
 receives its own summaries again when EvoLoop prepares a writer request, so it should accept its
 sanitized output and discard malformed entries. Keep private diagnostics out of these summaries.
 
+Without this hook, EvoLoop still reports exact copies to later writers. It saves only the
+matching candidate ID and checks the recorded design again before showing its ID and any
+small blocks open to the current request. The prompt includes at most six recent entries.
+
 ## Trained weights
 
 Importing brings in a design's code, and it is trained from the start. To have each new design begin

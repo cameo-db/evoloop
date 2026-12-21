@@ -192,7 +192,7 @@ def meet(store: Store, agents: Agents, view: View, settings: Dict[str, Any], why
         context = {"objective": settings["objective"], "facts": facts(store, agents, view, settings, why),
                    "menu": menu(settings), "forecast_horizon": horizon}
         context["leading_changes"] = [{"candidate": c["id"], "score": view.display(c["value"]),
-                                        "change": view.run_of(c["id"])["history"].get("change_summary")}
+                                        "unverified_writer_summary": view.run_of(c["id"])["history"].get("change_summary")}
                                        for c in view.scored()[:6]]
         context["lessons"] = audit.lessons(store, view)[-8:]
         reply = agents.call("strategist", context, about=why)
