@@ -33,6 +33,9 @@ running the controller. Make sure `agy` is on its `PATH`. Sign in with `agy logi
 account with `agy login --status`. EvoLoop checks login before the first call. If Google requests
 account verification during sign-in, complete it and sign in again. Resume with the same run name.
 An explicit sign-in or verification refusal with no reported usage pauses the search without using a call.
+If a quota refusal omits the reset time, EvoLoop checks `agy usage` once. It uses a future reset
+reported for a single exhausted model pool. If the result is ambiguous or unavailable, the
+running controller can try again after 30 minutes. The log identifies this as a retry time.
 
 Select this backend explicitly in the brief. This example allows 20 calls across all roles.
 

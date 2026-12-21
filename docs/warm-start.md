@@ -60,7 +60,9 @@ sanitized output and discard malformed entries. Keep private diagnostics out of 
 
 Without this hook, EvoLoop still reports exact copies to later writers. It saves only the
 matching candidate ID and checks the recorded design again before showing its ID and any
-small blocks open to the current request. The prompt includes at most six recent entries.
+small blocks open to the current request. If the current parent differs in fixed blocks, reusing
+the editable blocks would make a new design and the warning is omitted. The prompt includes at
+most six recent entries.
 
 ## Trained weights
 

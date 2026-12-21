@@ -147,9 +147,10 @@ class ModelClient:
             self.paused_until = max(self.paused_until, named or time.time() + QUOTA_RETRY_SECONDS)
             self.pause_reason = str(exc)
         if first:
-            log.warning("agent calls paused until %s: the account's limit refused a call (%s). Jobs already "
+            log.warning("agent calls paused until %s%s: the account's limit refused a call (%s). Jobs already "
                         "queued go on; a refused call is not charged to budget.model_calls",
-                        time.strftime("%Y-%m-%d %H:%M", time.localtime(self.paused_until)), str(exc)[:200])
+                        time.strftime("%Y-%m-%d %H:%M", time.localtime(self.paused_until)),
+                        "" if named else " (retry time, quota reset unknown)", str(exc)[:200])
 
     def _check_pause(self) -> None:
         if self.stop_requested and self.stop_requested():

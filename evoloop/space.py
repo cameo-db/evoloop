@@ -22,10 +22,12 @@ import ast
 import difflib
 import fnmatch
 import hashlib
+import io
 import os
 import re
 import shutil
 import textwrap
+import tokenize
 from typing import Any, Dict, List, Optional, Tuple
 
 START = re.compile(r"^\s*(?:#|//)\s*EVOLVE-BLOCK-START\s+(.*?)\s*$")
@@ -338,6 +340,17 @@ def local_edit(old: str, new: str) -> Optional[Tuple[str, str]]:
     return before, after
 
 
+def comparison_text(text: str, python: bool) -> str:
+    """Normalize spelling for detecting conflicts only. This text cannot establish a match."""
+    if python and "#" in text:
+        try:
+            tokens = tokenize.generate_tokens(io.StringIO(text).readline)
+            text = tokenize.untokenize(t for t in tokens if t.type != tokenize.COMMENT)
+        except (tokenize.TokenError, SyntaxError, ValueError):
+            pass
+    return "\n".join(" ".join(_EDIT_TOKEN.findall(line)) for line in text.splitlines() if line.strip())
+
+
 def edit_context(text: str, fragment: Optional[str], python: bool) -> tuple:
     """Return the location of an optional fragment and a structural key for its block."""
     source = textwrap.dedent(text)
@@ -357,6 +370,10 @@ def edit_context(text: str, fragment: Optional[str], python: bool) -> tuple:
     position = (prefix.count("\n") + 1, len(prefix.rsplit("\n", 1)[-1].encode()))
     site = []
     for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+            if (node.lineno, node.col_offset) <= position < (node.end_lineno, node.end_col_offset):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                site.append((type(node).__name__, tuple(map(ast.dump, targets))))
         if isinstance(node, ast.keyword) and (node.lineno, node.col_offset) <= position < (node.end_lineno, node.end_col_offset):
             site.append(("keyword", node.arg))
         if not isinstance(node, (ast.Call, ast.Attribute, ast.Subscript)):
@@ -370,10 +387,16 @@ def edit_context(text: str, fragment: Optional[str], python: bool) -> tuple:
 
 def expression_edit(old: str, new: str) -> Optional[tuple]:
     """Recognize one operation added to or removed from an entire assignment value."""
-    if max(len(old), len(new)) > 1000 or "prior_value" in old + new:
+    if max(len(old), len(new)) > 1000:
         return None
     try:
-        (a,), (b,) = (ast.parse(text.strip()).body for text in (old, new))
+        left, right = (ast.parse(textwrap.dedent(text)).body for text in (old, new))
+        if len(left) != len(right):
+            return None
+        # Unchanged statements around the assignment must not hide a reverse comparison.
+        (a, b), = [(x, y) for x, y in zip(left, right) if ast.dump(x) != ast.dump(y)]
+        if any(isinstance(n, ast.Name) and n.id == "prior_value" for stmt in (a, b) for n in ast.walk(stmt)):
+            return None
         if not all(isinstance(x, ast.Assign) and len(x.targets) == 1 and isinstance(x.targets[0], ast.Name)
                    for x in (a, b)) or a.targets[0].id != b.targets[0].id:
             return None

@@ -6,10 +6,13 @@ diagnostics can all contain private data.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import math
+import re
 import subprocess
 import threading
+import time
 
 from .base import BackendUnavailable, ModelError, QUOTA_PATTERN, QuotaExhausted, quota_reset_time
 from .structured_cli import StructuredCLIBackend, checked_reply, record_tokens, reported_usage
@@ -114,6 +117,20 @@ class AntigravityCLIBackend(StructuredCLIBackend):
                                          "account verification and resume the search.")
             self._signed_in = True
 
+    def _usage_reset(self, folder, timeout):
+        """Only trust a single exhausted model pool. The refusal does not identify a pool."""
+        try:
+            proc = subprocess.run([self.binary, "usage"], cwd=folder, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  encoding="utf-8", timeout=min(timeout, 5))
+            row = re.fullmatch(r"[^\t\r\n]+ Models\t(?:Hourly|Daily|Weekly|Monthly) Limit Remaining\t0%\t"
+                               r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\r?\n?", proc.stdout or "")
+            if not proc.returncode and row:
+                return datetime.strptime(row[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            pass  # Keep the ordinary retry interval if the optional status check fails.
+        return None
+
     def _request(self, role, folder, prompt, spec, usage, timeout):
         usage.update(input_tokens=None, output_tokens=None)
         self._check_login(folder, timeout)
@@ -121,4 +138,11 @@ class AntigravityCLIBackend(StructuredCLIBackend):
         request = json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
         proc = subprocess.run(args, input=request, cwd=folder, capture_output=True,
                               encoding="utf-8", errors="replace", timeout=timeout)
-        return parse_result(proc, role, spec, usage)
+        try:
+            return parse_result(proc, role, spec, usage)
+        except QuotaExhausted as exc:
+            reset = exc.reset_at or self._usage_reset(folder, timeout)
+            if not reset or reset <= time.time():
+                raise
+            until = datetime.fromtimestamp(reset, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            raise QuotaExhausted(f"{exc}. Calls paused until {until}.", reset) from None

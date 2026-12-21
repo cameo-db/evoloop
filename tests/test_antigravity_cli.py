@@ -1,4 +1,5 @@
 """Offline protocol and accounting checks for the native Antigravity CLI backend."""
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import subprocess
@@ -10,7 +11,7 @@ import pytest
 from evoloop import form
 from evoloop.agents import AgentError, Agents, AgentsUnavailable
 from evoloop.model import antigravity_cli
-from evoloop.model.base import ModelError, make_client
+from evoloop.model.base import ModelError, QUOTA_RETRY_SECONDS, make_client
 from evoloop.store import Store
 
 
@@ -33,7 +34,8 @@ def service(tmp_path, monkeypatch):
     settings, _ = form.resolve({"agents": {"backend": "antigravity_cli"}, "budget": {"model_calls": 3}})
     monkeypatch.setattr(antigravity_cli, "subprocess",
                         SimpleNamespace(run=Mock(side_effect=AssertionError("unexpected CLI invocation")),
-                                        TimeoutExpired=subprocess.TimeoutExpired, DEVNULL=subprocess.DEVNULL))
+                                        TimeoutExpired=subprocess.TimeoutExpired, DEVNULL=subprocess.DEVNULL,
+                                        PIPE=subprocess.PIPE))
     return Agents(settings, str(tmp_path), Store(str(tmp_path / "run")))
 
 
@@ -125,9 +127,7 @@ def test_missing_prerequisites_pause_without_spending_calls(service, failure):
      "requires account verification"),
     (completed(result(status="ERROR", error="ACCOUNT_VERIFICATION_REQUIRED PRIVATE", usage={}), code=1),
      "requires account verification"),
-    (completed(result(status="ERROR", error="RESOURCE_EXHAUSTED PRIVATE",
-                      usage=dict(input_tokens=0, output_tokens=0)), code=1), "limit"),
-    (completed(code=1, stderr="quota exceeded PRIVATE"), "limit"),
+    (completed(code=1, stderr="quota exceeded PRIVATE, resets 4:30pm (UTC)"), "limit"),
     (OSError("PRIVATE"), "PATH"),
 ])
 def test_refusal_after_preflight_pauses_without_charge(service, failure, reason, caplog):
@@ -139,6 +139,47 @@ def test_refusal_after_preflight_pauses_without_charge(service, failure, reason,
     assert run.call_count == 2 and service.count == service.client.calls_used == 0
     assert not service.store.read("calls") and (service.client.paused() > 0) == (reason == "limit")
     assert "PRIVATE" not in caplog.text + service.available()
+
+
+def test_uncharged_refusal_uses_one_read_only_usage_check_and_reports_utc(service, caplog):
+    reset = (datetime.now(timezone.utc) + timedelta(days=3)).replace(microsecond=0)
+    row = f"Gemini Models\tWeekly Limit Remaining\t0%\t{reset:%Y-%m-%dT%H:%M:%SZ}\n"
+    failure = result(status="ERROR", error="RESOURCE_EXHAUSTED PRIVATE", usage=dict(input_tokens=0, output_tokens=0))
+    run = process(completed(), completed(failure, code=1), completed(row, stderr="PRIVATE"))
+    for _ in range(2):
+        with pytest.raises(AgentsUnavailable, match=f"{reset:%Y-%m-%d %H:%M:%S} UTC"):
+            service.call("analyst", {})
+    assert run.call_count == 3
+    probe = run.call_args
+    assert probe.args[0] == [service.client.backend.binary, "usage"]
+    assert probe.kwargs["stdin"] == probe.kwargs["stderr"] == subprocess.DEVNULL
+    assert probe.kwargs["cwd"] == run.call_args_list[1].kwargs["cwd"] and 0 < probe.kwargs["timeout"] <= 5
+    assert service.client.paused_until == reset.timestamp()
+    assert "reset unknown" not in caplog.text
+    assert service.count == service.client.calls_used == 0 and not service.store.read("calls")
+    assert not any((Path(service.store.dir) / ".call-slots").glob("[0-9]*"))
+    assert "PRIVATE" not in caplog.text + service.available()
+
+
+@pytest.mark.parametrize("status", [
+    completed("Gemini Models\tWeekly Limit Remaining\t1%\t2099-01-01T12:00:00Z"),
+    completed("Gemini Models\tWeekly Limit Remaining\t0%\t2000-01-01T12:00:00Z"),
+    completed("Gemini Models\tWeekly Limit Remaining\t0%\t2099-02-31T12:00:00Z"),
+    completed("Gemini Models\tWeekly Limit Remaining\t0%\t2099-01-01T12:00:00Z",
+              "Other Models\tDaily Limit Remaining\t0%\t2099-01-02T12:00:00Z"),
+    completed("Gemini Models\tWeekly Limit Remaining\t0%\t2099-01-01T12:00:00Z",
+              "Other Models\tWeekly Limit Remaining\t75%\t2099-01-01T12:00:00Z"),
+    completed("Gemini Models\tWeekly Limit Remaining\t0%\t2099-01-01T12:00:00Z", code=1),
+    completed("PRIVATE"), OSError("PRIVATE"), subprocess.TimeoutExpired(["agy", "usage"], 5, output="PRIVATE"),
+])
+def test_unclear_or_failed_usage_check_keeps_default_pause(service, status, caplog):
+    run = process(completed(), completed(code=1, stderr="quota exceeded PRIVATE"), status)
+    with pytest.raises(AgentsUnavailable, match="limit"):
+        service.call("analyst", {})
+    assert run.call_count == 3 and service.count == service.client.calls_used == 0
+    assert service.client.paused() == pytest.approx(QUOTA_RETRY_SECONDS, abs=2)
+    assert "retry time, quota reset unknown" in caplog.text
+    assert not service.store.read("calls") and "PRIVATE" not in caplog.text + service.available()
 
 
 def test_authentication_words_in_a_successful_reply_are_data(service):

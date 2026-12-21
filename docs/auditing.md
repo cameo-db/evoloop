@@ -23,6 +23,9 @@ then the leaderboard, within a shared size limit. Only open blocks are included.
 When a design is too large or unavailable, the analyst sees any writer description marked as
 unverified. A writer can describe a draft that differs from the design actually evaluated.
 Writers see the supplied parent and inspiration blocks without a competing description.
+For short single-parent comparisons, the analyst can also see a diff of the displayed blocks.
+The prompt asks whether reverting the proposed edit alone would reproduce the cited comparator.
+This prompt helps with interpretation. The code checks support independently.
 The strategist sees leading scores with any writer descriptions marked as unverified.
 
 The analyst can select an observation as `supported` when the same alternative scores better
@@ -34,13 +37,15 @@ exceed the noise floor. A contrary result or a tie prevents support, even in an 
 For example, two different functions might both change `width = 4` to `width = 8`.
 The loop checks that the text occurs once in each version and that replacing it reproduces
 the entire child exactly. It includes nearby identifiers in the match. For Python files
-it checks the enclosing field, call and argument position. Differences in Python comments
+it checks the assignment target, enclosing field, call and argument position. Differences in Python comments
 or formatting alone cannot establish separate backgrounds. For other syntax it requires
 matching tokens before the fragment. Competing spellings of an edit that differ only in
-spacing leave the observation tentative, so a reverse result cannot disappear on reformatting.
+spacing leave the observation tentative. The loop also checks for conflicting edits after
+normalizing the surrounding code. A match found only after normalization can veto support.
 
-For a single short Python assignment, the loop can also recognize the same operation applied
-to different expressions. For example, changing both `score = x + y` and `score = max(a, b)`
+When a short Python block changes one top-level assignment, the loop can also recognize the same
+operation applied to different expressions. Unchanged statements can surround the assignment.
+For example, changing both `score = x + y` and `score = max(a, b)`
 to divide their whole values by `cost` gives the comparison `score = prior_value / cost`.
 The original expression must occur exactly once, unchanged, as a direct operand of a binary
 operation or the sole argument of a call. The assignment target and the operation must match.

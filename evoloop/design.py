@@ -272,7 +272,7 @@ class Designer:
         return out
 
     def proposal_feedback(self, view: View, allowed: Optional[dict] = None,
-                          settings: Optional[dict] = None) -> List[Dict[str, Any]]:
+                          settings: Optional[dict] = None, source: Optional[dict] = None) -> List[Dict[str, Any]]:
         """Show verified duplicate designs and any refusal summaries from a trusted project check."""
         describe = getattr(self.proposal_check, "refusal_feedback", None)
         opened = space.open_blocks(self.table, settings) if settings else {}
@@ -296,11 +296,16 @@ class Designer:
                         continue
                     seen.add(cid)
                     blocks = self.blocks(cid)
+                    key = view.run_of(cid).get("key")
                     if (not isinstance(blocks, dict) or not all(isinstance(blocks.get(n), str) for n in self.table)
-                            or self.keys(blocks, settings)["candidate"] != view.run_of(cid).get("key")):
+                            or self.keys(blocks, settings)["candidate"] != key):
                         continue
                     item = {"duplicate_of": cid}
                     shown = {n: blocks[n] for n in opened if n in (allowed or {})}
+                    # Reusing these blocks on a different fixed background can make a new design.
+                    if source is not None and len(shown) < len(self.table):
+                        if self.keys({**source, **shown}, settings)["candidate"] != key:
+                            continue
                     if shown and len(json.dumps(shown)) <= 1000:
                         item["blocks"] = shown
                 elif callable(describe):
@@ -381,7 +386,7 @@ class Designer:
             "in_training": in_training[-30:],
             "recent": recent,
         }
-        feedback = self.proposal_feedback(view, allowed, settings)
+        feedback = self.proposal_feedback(view, allowed, settings, request.get("source"))
         if feedback:
             context["rejected_proposals_to_avoid"] = feedback
         failures = self.check_failures(view, parents, 3 if level == "minimal" else CHECK_FAILURES_SHOWN)

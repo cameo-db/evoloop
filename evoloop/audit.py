@@ -255,6 +255,15 @@ def _show_designs(context: dict, designer: Any, settings: dict, view: View) -> N
     label_summaries(rows, set(saved))
     if saved:
         context["recorded_blocks"] = saved
+    for row in context["results"]:
+        before = saved.get(row.get("parent_candidate"))
+        after = saved.get(row.get("candidate"))
+        if before and after and not row.get("second_parent"):
+            changes = space.diff(before, after, limit=400)
+            size = len(json.dumps(changes))
+            if changes and size <= min(remaining, 400):
+                row["parent_diff"] = changes
+                remaining -= size
 
 
 def _blocks(store: Store, run: dict) -> Optional[dict]:
@@ -323,6 +332,11 @@ def _replications(store: Store, view: View) -> List[dict]:
     groups: Dict[str, List[dict]] = {}
     fragments: Dict[str, list] = {}
     operands: Dict[str, set] = {}
+    spellings: Dict[tuple, set] = {}
+
+    def spelling(kind: str, name: str, parts: tuple, key: Optional[str]) -> None:
+        tokens = frozenset(tuple(space.TOKEN.findall(text)) for text in parts)
+        spellings.setdefault((kind, name, tokens), set()).add(key)
 
     def record(change: tuple, pair: dict) -> str:
         # Keep actual parent, child and gain. Only the comparison between alternatives is aligned.
@@ -351,29 +365,28 @@ def _replications(store: Store, view: View) -> List[dict]:
                 "lineage": lineage, "parent": parent["id"], "child": child["id"],
                 "before": parent["performance"]["score"], "after": child["performance"]["score"],
                 "gain": view.full_value(child) - view.full_value(parent)}
-            record(change, pair)
+            block_key = record(change, pair)
             # Whole-block matches require distinct designs to differ in some other block.
             # A literal edit can also recur against different backgrounds within one block.
             if change[0] == "block":
                 python = store.block_files.get(change[1], "").endswith(".py")
+                spelling("block", change[1], change[2:], block_key)
                 operation = space.expression_edit(change[2], change[3]) if python else None
+                literal = space.local_edit(change[2], change[3])
+                key = None
                 if operation:
                     edit, original = operation
                     key = record(("assignment", change[1], *edit), pair)
                     operands.setdefault(key, set()).add(original)
-                    continue  # A narrower text match must not bypass contrary assignment results.
-                edit = space.local_edit(change[2], change[3])
-                if edit:
-                    key = record(("fragment", change[1], *edit), pair)
-                    fragments.setdefault(key, []).extend((text, part, python) for text, part in zip(change[2:], edit))
+                elif literal:
+                    key = record(("fragment", change[1], *literal), pair)
+                    fragments.setdefault(key, []).extend((text, part, python) for text, part in zip(change[2:], literal))
+                # A simultaneous formatting change can defeat exact substitution. Include
+                # even unmatched pairs in the veto, never as positive evidence.
+                alias = literal or space.local_edit(*(space.comparison_text(text, python) for text in change[2:]))
+                if alias:
+                    spelling("fragment", change[1], alias, key)
 
-    # Formatting variants can hide a contrary pair. They can veto support, never establish it.
-    spellings: Dict[tuple, set] = {}
-    for edit in groups:
-        kind, name, old, new = json.loads(edit)
-        if kind in ("fragment", "block"):
-            tokens = frozenset(tuple(space.TOKEN.findall(text)) for text in (old, new))
-            spellings.setdefault((kind, name, tokens), set()).add(edit)
     ambiguous = {key for variants in spellings.values() if len(variants) > 1 for key in variants}
     facts = []
     for edit, pairs in groups.items():
@@ -387,7 +400,7 @@ def _replications(store: Store, view: View) -> List[dict]:
             if len(set(sites)) != 1 or None in backgrounds or len(set(backgrounds)) != len(ids):
                 continue
         runs = [view.runs[rid] for rid in ids]
-        if edit not in fragments and edit not in operands:
+        if edit not in fragments:
             shapes = {_design_shape(store, r) for r in runs}
             if None in shapes or len(shapes) != len(ids):
                 continue

@@ -117,3 +117,20 @@ def test_exact_copy_feedback_checks_scope_size_and_provenance(controller):
     assert feedback == [{"duplicate_of": "C2"}, {"duplicate_of": "C1"}]
     with patch.object(c.designer, "blocks", return_value={"model": "width = 123"}):
         assert not c.designer.proposal_feedback(c.view(), {"model": "structure"}, c.settings)
+
+
+def test_duplicate_warning_must_match_the_current_fixed_blocks(controller):
+    c = controller
+    c.designer.proposal_check = None
+    c.designer.table["offset"] = dict(c.designer.table["model"], role="offset", content="offset = 1")
+    collect(c, "width = 8", source={"offset": "offset = 1"})
+    collect(c, "width = 8", source={"offset": "offset = 1"})
+    collect(c, "width = 16", source={"offset": "offset = 2"})
+    c.settings["space"]["roles"] = {"offset": "fixed"}
+
+    def feedback(parent):
+        request = c.designer.prepare({"mode": "local", "parents": [parent]}, c.view(), c.settings)
+        return request["context"].get("rejected_proposals_to_avoid")
+
+    assert feedback("C1") == [{"duplicate_of": "C1", "blocks": {"model": "width = 8"}}]
+    assert not feedback("C2")  # The same width with a different offset would be new.

@@ -118,6 +118,18 @@ class AnalystEvidence(Scratch):
         assert "C1" not in context["recorded_blocks"] and "C2" in context["recorded_blocks"]
         assert sum(len(json.dumps(b)) for b in context["recorded_blocks"].values()) <= 12000
 
+    def test_analyst_sees_both_sides_of_a_substitution_in_open_blocks_only(self):
+        c = self.c
+        old, new = self.pair(1)
+        self.save(old, compute="score = time + cost + 1e-9", private="hidden = 1")
+        self.save(new, compute="score = cost + cost + 1e-8", private="hidden = 2")
+        with patch.object(c.agents, "call", return_value={"lessons": []}) as backend:
+            assert audit.analyse(c.store, c.agents, c.designer, view_of(old, new), c.settings, 1)
+        result, = backend.call_args.args[1]["results"]
+        assert "-score = time + cost + 1e-9" in result["parent_diff"]
+        assert "+score = cost + cost + 1e-8" in result["parent_diff"]
+        assert "hidden" not in result["parent_diff"]
+
     def test_replicated_losses_and_single_setting_changes_in_minimization(self):
         view = view_of(*self.pair(1, setting=True), *self.pair(3, setting=True), direction="minimize")
         lesson = self.analyse(view)
@@ -221,6 +233,8 @@ class AnalystEvidence(Scratch):
     def test_unrelated_fields_calls_and_argument_positions_cannot_replicate(self):
         for a, b in [
             ("left.width = {}", "right.width = {}"),
+            ("obj.width = scale * (size + {})", "obj.height = scale * (size + {})"),
+            ("config['min'] = scale * (size + {})", "config['max'] = scale * (size + {})"),
             ("train(x, y, {})", "split(x, y, {})"),
             ("fit(a, width={})", "sample(a, width={})"),
             ("first.fit(a, width={})", "second.fit(b, width={})"),
@@ -235,10 +249,37 @@ class AnalystEvidence(Scratch):
     def test_spacing_cannot_hide_conflicting_reverse_edit(self):
         runs = [*self.edited_pair(1, "fit(a, width={})"), *self.edited_pair(3, "fit(b, width={})")]
         self.analyse(view_of(*runs))
-        reverse = self.edited_pair(5, "fit(c, width = {})", reverse=True)
-        current = view_of(*runs, *reverse)
-        assert not audit._replications(self.c.store, current)
-        assert audit.lessons(self.c.store, current)[0]["status"] == "tentative"
+        for replacement in ("fit(c, width = 4)", "fit(c,width=4)", "fit(c, width=4)  # narrower"):
+            reverse = self.edited_pair(5, "fit(c, width={})", reverse=True)
+            self.save(reverse[1], compute=replacement)
+            current = view_of(*runs, *reverse)
+            assert not audit._replications(self.c.store, current)
+            assert audit.lessons(self.c.store, current)[0]["status"] == "tentative"
+
+    def test_assignment_cannot_reuse_the_same_intermediate_design(self):
+        runs = [*self.pair(1), *self.pair(3)]
+        for run, text in zip(runs, ("score = x", "score = x / cost",
+                                    "score=x/cost  # same", "score=x/cost/cost")):
+            self.save(run, compute=text)
+        assert not audit._replications(self.c.store, view_of(*runs))
+
+    def test_literal_veto_preserves_parentheses_when_precedence_changes(self):
+        runs = [*self.edited_pair(1, "score = (width + {}) * x"),
+                *self.edited_pair(3, "score = (width + {}) * y"),
+                *self.edited_pair(5, "score = (width+{}) + z", reverse=True)]
+        assert not audit._replications(self.c.store, view_of(*runs))
+
+    def test_assignment_and_literal_comparisons_cannot_hide_a_reversal(self):
+        for multiline in (True, False):
+            runs = []
+            for i, factor in enumerate(("x", "y", "z")):
+                pair = self.pair(2 * i + 1)
+                tail = "\nprior_value = 1" if (i < 2) == multiline else "  # prior_value"
+                for run, suffix in zip(pair, ("", " / cost") if i < 2 else (" / cost", "")):
+                    self.save(run, compute=f"result = {factor} * time{suffix}{tail}")
+                runs.extend(pair)
+            assert len(audit._replications(self.c.store, view_of(*runs[:4]))) == 1
+            assert not audit._replications(self.c.store, view_of(*runs))
 
     def test_same_operation_on_distinct_complete_expressions(self):
         def example(first, expression, *, factor="cost", score=.6):
@@ -289,6 +330,17 @@ class AnalystEvidence(Scratch):
             for run, suffix in zip(pair, ("", " // increase")):
                 self.save(run, compute=f"result = {name}{suffix}")
             runs.extend(pair)
+        assert not audit._replications(self.c.store, view_of(*runs))
+
+    def test_line_breaks_cannot_hide_a_reverse_block_change(self):
+        self.c.store.block_files["compute"] = "rule.js"
+        runs = []
+        for i in (1, 3, 5):
+            pair = self.pair(i)
+            for run, size in zip(pair, ("4", "8") if i < 5 else ("\n 8\n", "\n 4\n")):
+                self.save(run, compute=f"fit({size});", other=f"offset = {i}")
+            runs.extend(pair)
+        assert len(audit._replications(self.c.store, view_of(*runs[:4]))) == 1
         assert not audit._replications(self.c.store, view_of(*runs))
 
     def test_whole_block_repetition_needs_a_real_difference_elsewhere(self):
