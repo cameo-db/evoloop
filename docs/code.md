@@ -293,14 +293,14 @@ The agent roles, and the one way they are called.
 
 | Name | What it does |
 |---|---|
-| [`class AgentError`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L218) |  |
-| [`class AgentsUnavailable`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L224) | No call can be made now: the spend cap is reached, or the account's limit refused a call. |
-| [`class Agents`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L253) |  |
-| &nbsp;&nbsp;[`.available()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L305) | Why no call can be made now, or None. |
-| &nbsp;&nbsp;[`.draw_writer()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L323) | Pick the model furthest below its share after counting the next call. |
-| [`forecast_score(gain, probability_better)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L457) | Weight a predicted gain by the chance of improvement and a loss by the chance of no improvement. |
-| [`spend(store)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L462) | Agent cost by role: calls, dollars, seconds, failures. |
-| [`call_totals(calls)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L467) | Aggregate a single snapshot of the call log for reporting or token estimates. |
+| [`class AgentError`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L222) |  |
+| [`class AgentsUnavailable`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L228) | No call can be made now: the spend cap is reached, or the account's limit refused a call. |
+| [`class Agents`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L257) |  |
+| &nbsp;&nbsp;[`.available()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L309) | Why no call can be made now, or None. |
+| &nbsp;&nbsp;[`.draw_writer()`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L327) | Pick the model furthest below its share after counting the next call. |
+| [`forecast_score(gain, probability_better)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L461) | Weight a predicted gain by the chance of improvement and a loss by the chance of no improvement. |
+| [`spend(store)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L466) | Agent cost by role: calls, dollars, seconds, failures. |
+| [`call_totals(calls)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/agents.py#L471) | Aggregate a single snapshot of the call log for reporting or token estimates. |
 
 ## `space.py` { #m-space-py }
 
@@ -327,9 +327,10 @@ The search space: the marked blocks of the project's code, and which of them a r
 | [`materialize(base, adapter, blocks, workdir)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/space.py#L251) | A working copy for one run: the base with the blocks spliced in, and the adapter beside it. |
 | [`spliced_text(base, table_, blocks, part, settings)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/space.py#L277) | The files that hold a design's model (or recipe), as run: what a study file records as its code. |
 | [`key_of(blocks, names)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/space.py#L289) |  |
-| [`shingles(text, width)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/space.py#L301) |  |
-| [`similarity(a, b)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/space.py#L308) | How much two pieces of code share: the overlap of their runs of three tokens (1 the same, 0 nothing shared). |
-| [`diff(old, new, limit)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/space.py#L318) |  |
+| [`local_edit(old, new)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/space.py#L303) | One unambiguous literal replacement, including nearby unchanged tokens to identify the edit. |
+| [`shingles(text, width)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/space.py#L340) |  |
+| [`similarity(a, b)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/space.py#L347) | How much two pieces of code share: the overlap of their runs of three tokens (1 the same, 0 nothing shared). |
+| [`diff(old, new, limit)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/space.py#L357) |  |
 
 ## `jobs.py` { #m-jobs-py }
 
@@ -602,10 +603,10 @@ Auditing the agents, like reviewing a consulting group.
 | [`family_counts(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L144) |  |
 | [`merge_families(store, view, labels, keep, by, call)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L152) | Count several family labels as one. |
 | [`analyst_runs_shown(context)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L174) | The same evidence IDs for citation checks and the call record. |
-| [`analysis_results(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L212) | Keep the saved analyst cursor in completion order, including historical imports. |
-| [`lessons(store, view, facts)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L306) | Recheck support against the current record without rewriting the historical judgement. |
-| [`analyse(store, agents, designer, view, settings, since)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L325) | The analyst's turn: lessons from the results since its last call, and questions for the person. |
-| [`review(store, agents, view, settings, why, only)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L385) | The assessor's review of each role, written for the person. |
+| [`analysis_results(view)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L214) | Keep the saved analyst cursor in completion order, including historical imports. |
+| [`lessons(store, view, facts)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L367) | Recheck support against the current record without rewriting the historical judgement. |
+| [`analyse(store, agents, designer, view, settings, since)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L394) | The analyst's turn: lessons from the results since its last call, and questions for the person. |
+| [`review(store, agents, view, settings, why, only)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/audit.py#L456) | The assessor's review of each role, written for the person. |
 
 ## `report.py` { #m-report-py }
 

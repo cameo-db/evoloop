@@ -18,16 +18,31 @@ of proposals that were not chosen, is in `replies/`.
 
 ## Evidence for lessons
 
-The analyst can select an observation as `supported` when the same local edit changed the objective
-in the same direction in at least two lineages. The loop compares each child with its direct parent
-using their saved designs and individual scores. It matches an exact replacement of one block or a
-change to one setting from the same old value to the same new value. All comparable pairs must
+For small designs, the analyst sees the saved contents of the open blocks for each candidate.
+When a design is too large or unavailable, the analyst sees any writer description marked as
+unverified. A writer can describe a draft that differs from the design actually evaluated.
+
+The analyst can select an observation as `supported` when the same alternative scores better
+in at least two lineages. The loop compares each child with its direct parent
+using their saved designs and individual scores. It matches an exact replacement of one block,
+a change to one setting, or the same literal edit within a block. All comparable pairs must
 exceed the noise floor. A contrary result or a tie prevents support, even in an earlier batch.
+
+For example, two different functions might both change `width = 4` to `width = 8`.
+The loop checks that the text occurs once in each version and that replacing it reproduces
+the entire child exactly. It includes nearby identifiers in the match. The rest of the block
+must differ across comparisons beyond spacing. This also works for searches with just one
+marked block. Ambiguous edits and broader interpretations stay tentative.
+
+A gain going from 4 to 8 and a loss going from 8 to 4 both favor 8. For such comparisons,
+`reversed` marks pairs that ran in the opposite direction to the first. The parent and child
+IDs, scores and gain always describe the edit as it ran.
 
 The comparisons use distinct designs evaluated in full here in the current period. The seed, budget,
 data fraction, evaluation variables, frozen code, adapter and command must be recorded and match.
-Runs with inherited checkpoints, baselines, imports, repeat fits and crossovers cannot count as replications. The analyst
-sees the paired scores and signed gains, where positive means better even for a metric being minimized.
+Runs with inherited checkpoints, baselines, imports, repeat fits and crossovers cannot count as replications.
+The analyst sees older results and partial scores marked as noncomparable. Cached scores are labeled.
+Each pair shows its scores and signed gain. A positive gain means better even for a metric being minimized.
 For support it must copy the measured observation and cite every run in the comparisons.
 Explanations and broader claims stay `tentative`. Replication within a search cannot establish
 causation or predict how the change will perform on new data.

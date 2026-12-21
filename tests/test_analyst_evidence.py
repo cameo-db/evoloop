@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
-from evoloop import audit, study
+from evoloop import audit, space, study
 from test_core import Scratch, row, view_of
 
 
@@ -59,6 +59,33 @@ class AnalystEvidence(Scratch):
         assert set(lesson["evidence"]) <= set(self.c.store.read("calls")[0]["runs_shown"])
         assert [p["lineage"] for p in lesson["comparisons"]] == ["L1", "L15"]
 
+    def test_analyst_sees_the_committed_design_instead_of_a_discarded_draft(self):
+        old, current = self.pair(1)
+        old["history"]["change_summary"] = "Discarded draft"
+        current["history"]["change_summary"] = "Another discarded draft"
+        self.save(old, compute="x = 1", private="do not show this")
+        self.save(current, compute="x = 2", private="do not show this")
+        c = self.c
+        with patch.object(c.agents, "call", return_value={"lessons": []}) as backend:
+            assert audit.analyse(c.store, c.agents, c.designer, view_of(old, current), c.settings, 1)
+        context = backend.call_args.args[1]
+        assert context["recorded_blocks"] == {"C1": {"compute": "x = 1"}, "C2": {"compute": "x = 2"}}
+        assert "discarded draft" not in json.dumps(context).lower()
+        assert "do not show this" not in json.dumps(context)
+
+    def test_analyst_labels_fallback_summaries_and_bounds_the_code_in_one_call(self):
+        c = self.c
+        runs = [row(i, .1) for i in range(1, 22)]
+        for run in runs:
+            run["history"]["change_summary"] = "Writer description"
+            self.save(run, compute="x" * (1500 if run is runs[0] else 850))
+        with patch.object(c.agents, "call", return_value={"lessons": []}) as backend:
+            assert audit.analyse(c.store, c.agents, c.designer, view_of(*runs), c.settings, 0)
+        context = backend.call_args.args[1]
+        assert context["results"][0]["unverified_writer_summary"] == "Writer description"
+        assert "C1" not in context["recorded_blocks"] and "C2" in context["recorded_blocks"]
+        assert sum(len(json.dumps(b)) for b in context["recorded_blocks"].values()) <= 12000
+
     def test_replicated_losses_and_single_setting_changes_in_minimization(self):
         view = view_of(*self.pair(1, setting=True), *self.pair(3, setting=True), direction="minimize")
         lesson = self.analyse(view)
@@ -94,6 +121,91 @@ class AnalystEvidence(Scratch):
         for edit in [dict(compute="x = 3", other="y = 3"), dict(compute="x = 2", other="y = 4"), {}]:
             self.save(second[1], **edit)
             assert not audit._replications(self.c.store, view)
+
+    def test_one_block_can_replicate_an_edit_on_distinct_backgrounds(self):
+        def example(first, prefix, after=.6):
+            parent, child = self.pair(first, after=after)
+            for run, limit in ((parent, 4), (child, 8)):
+                self.save(run, compute=f"score = {prefix} (width + {limit})\n")
+            return parent, child
+
+        runs = [*example(1, "speed *"), *example(3, "length /")]
+        lesson = self.analyse(view_of(*runs))
+        assert "width + 4" in lesson["statement"] and "width + 8" in lesson["statement"]
+        assert "length" not in lesson["statement"] and "speed" not in lesson["statement"]
+        for score in (.395, .405, .41):
+            newer = view_of(*runs, *example(5, "offset +", after=score))
+            assert audit.lessons(self.c.store, newer)[0]["status"] == "tentative"
+
+    def test_reverse_edits_measure_the_same_preference_and_keep_the_actual_scores(self):
+        first, second = self.pair(1), self.pair(3, before=.6, after=.4)
+        for pair, names, factor in ((first, ("slow", "fast"), "x"), (second, ("fast", "slow"), "y")):
+            for run, name in zip(pair, names):
+                self.save(run, compute=f"result = scale * {name}(value) / {factor}")
+        runs = [*first, *second]
+        lesson = self.analyse(view_of(*runs))
+        assert "favored 'scale * fast(value)' over 'scale * slow(value)'" in lesson["statement"]
+        forward, reverse = lesson["comparisons"]
+        assert forward["gain"] > 0 and reverse["gain"] < 0 and reverse["reversed"]
+        assert (reverse["parent"], reverse["child"], reverse["before"], reverse["after"]) == ("R3", "R4", .6, .4)
+        opposite, = audit._replications(self.c.store, view_of(*runs, direction="minimize"))
+        assert "favored 'scale * slow(value)' over 'scale * fast(value)'" in opposite["statement"]
+        for score in (.595, .6, .7):
+            second[1]["performance"]["score"] = score
+            assert not audit._replications(self.c.store, view_of(*runs))
+            assert audit.lessons(self.c.store, view_of(*runs))[0]["status"] == "tentative"
+
+    def test_reverse_confirmation_preserves_a_previous_one_direction_finding(self):
+        runs = [*self.pair(3), *self.pair(5)]
+        original = self.analyse(view_of(*runs))
+        reverse = self.pair(1, before=.6, after=.4)
+        reverse[1]["ended"] = 7  # Launched first, completed last.
+        for run, value in zip(reverse, (2, 1)):
+            self.save(run, compute=f"x = {value}", other="y = 1")
+        current = view_of(*runs, *reverse)
+        assert audit.lessons(self.c.store, current)[0] == original
+        reverse[1]["performance"]["score"] = .7
+        assert audit.lessons(self.c.store, view_of(*runs, *reverse))[0]["status"] == "tentative"
+
+    def test_earlier_records_in_run_id_order_remain_verifiable(self):
+        runs = [*self.pair(1), *self.pair(3)]
+        original = self.analyse(view_of(*runs))
+        runs[1]["ended"] = 5
+        assert audit.lessons(self.c.store, view_of(*runs))[0] == original
+
+    def test_same_constant_changed_at_different_sites_is_not_a_replication(self):
+        first, second = self.pair(1), self.pair(3)
+        for pair, field in ((first, "width"), (second, "height")):
+            for run, size in zip(pair, (4, 8)):
+                self.save(run, compute=f"score = scale * ({field} + {size})")
+        assert not audit._replications(self.c.store, view_of(*first, *second))
+
+    def test_spacing_alone_cannot_create_a_second_background(self):
+        first, second = self.pair(1), self.pair(3)
+        for pair, assignment in ((first, "score = scale * "), (second, "score=scale*")):
+            for run, size in zip(pair, (4, 8)):
+                self.save(run, compute=f"{assignment}(width + {size})")
+        assert not audit._replications(self.c.store, view_of(*first, *second))
+
+    def test_fragment_must_be_unique_and_reproduce_the_entire_child(self):
+        old, new = "scale * (value + bias)", "scale * (value + 2 * bias)"
+        before, after = space.local_edit(old, new)
+        assert old.replace(before, after) == new
+        assert space.local_edit(new, old) == (after, before)
+        assert space.local_edit(old + old, old + new) is None
+        assert space.local_edit(old + new, new + new) is None
+        assert space.local_edit(old, new.replace("scale", "weight")) is None
+        assert space.local_edit(old, new.replace("scale ", "scale  ")) is None
+        assert space.local_edit(old, old + " ") is None
+        assert space.local_edit("1 + 2", "1 + 3") is None
+
+    def test_fragment_context_stops_at_line_boundaries_and_keeps_numbers_intact(self):
+        for tail in ("return speed", "print(length)"):
+            assert space.local_edit("size = 4\n" + tail, "size = 8\n" + tail) == ("size = 4", "size = 8")
+        assert space.local_edit("cost = 1e-9", "cost = 1e-8") == ("cost = 1e-9", "cost = 1e-8")
+        assert space.local_edit("weight = .2", "weight = .3") == ("weight = .2", "weight = .3")
+        assert space.local_edit("x = 1\ny = 2", "x = 2\ny = 1") is None
+        assert space.local_edit("run(x, 4)", "run(x, 8)") != space.local_edit("size(x, 4)", "size(x, 8)")
 
     def test_legacy_or_contradicted_lessons_lose_support_without_rewriting_history(self):
         fits = [*self.pair(1), *self.pair(3)]

@@ -296,6 +296,45 @@ def key_of(blocks: Dict[str, str], names: List[str]) -> str:
 
 
 TOKEN = re.compile(r"[A-Za-z_]\w*|\d+(?:\.\d+)?|\S")
+# Keep decimal literals and exponents together for edits without changing the novelty metric.
+_EDIT_TOKEN = re.compile(r"[A-Za-z_]\w*|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|\S")
+
+
+def local_edit(old: str, new: str) -> Optional[Tuple[str, str]]:
+    """One unambiguous literal replacement, including nearby unchanged tokens to identify the edit."""
+    lines, revised = old.splitlines(keepends=True), new.splitlines(keepends=True)
+    changed = [(x, y) for x, y in zip(lines, revised) if x != y]
+    if len(lines) != len(revised) or len(changed) != 1:
+        return None
+    (original, replacement), = changed
+    left, right = (list(_EDIT_TOKEN.finditer(text)) for text in (original, replacement))
+    start = 0
+    while start < min(len(left), len(right)) and left[start][0] == right[start][0]:
+        start += 1
+    a, b = len(left), len(right)
+    while min(a, b) > start and left[a - 1][0] == right[b - 1][0]:
+        a, b = a - 1, b - 1
+    # An unchanged token inside the replacement could separate two independent edits.
+    if (a == b == start or {m[0] for m in left[start:a]}.intersection(m[0] for m in right[start:b])):
+        return None
+    # Keep context on either side. A bare operator or constant is too easy to match in unrelated code.
+    lo, hi = max(0, start - 1), min(len(left), a + 1)
+    if lo and not left[lo][0].isidentifier() and left[lo - 1][0].isidentifier():
+        lo -= 1
+    if hi < len(left) and not left[hi - 1][0].isidentifier() and left[hi][0].isidentifier():
+        hi += 1
+    if not any(m[0].isidentifier() for m in left[lo:start] + left[a:hi]):
+        return None
+    if lo >= 2 and left[lo - 1][0] == "(" and left[lo - 2][0].isidentifier():
+        lo -= 2  # A positional argument of a different function is a different edit.
+    if hi < len(left) and hi >= a + 2 and left[hi - 2][0] == "(" and left[hi][0] == ")":
+        hi += 1  # Include the closing delimiter of a one-argument call.
+    before = original[left[lo].start():left[hi - 1].end()]
+    after = replacement[right[lo].start():right[hi - 1 + b - a].end()]
+    if (old.find(before) != old.rfind(before) or new.find(after) != new.rfind(after)
+            or old.replace(before, after, 1) != new):
+        return None
+    return before, after
 
 
 def shingles(text: str, width: int = 3) -> frozenset:

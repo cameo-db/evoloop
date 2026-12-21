@@ -8,6 +8,27 @@ from test_core import Scratch, row, view_of
 
 
 class WarmFeedback(Scratch):
+    def test_cached_parent_below_leaderboard_keeps_its_origin(self):
+        c = self.controller()
+        cached = dict(row(1, .1, purpose="import"), charge=0.)
+        child = row(13, .8)
+        child["history"]["parent"] = "R1"
+        v = view_of(cached, *(row(i, .6) for i in range(2, 13)), child)
+        with patch.object(c.agents, "call", return_value={"lessons": []}) as backend:
+            assert audit.analyse(c.store, c.agents, c.designer, v, c.settings, 12)
+        context = backend.call_args.args[1]
+        assert context["parent_results"] == [{"run": "R1", "candidate": "C1", "score": .1, "cached": True}]
+
+    def test_batch_spanning_periods_identifies_comparable_scores(self):
+        c = self.controller()
+        v = view_of(row(1, .9), row(2, .5, period=1), row(3, .8, period=1, status="stopped_early"), period=1)
+        with patch.object(c.agents, "call", return_value={"lessons": []}) as backend:
+            assert audit.analyse(c.store, c.agents, c.designer, v, c.settings, 0)
+        context = backend.call_args.args[1]
+        assert context["current_period"] == 1
+        assert [(r["period"], r["score"], r["comparable"]) for r in context["results"]] == [
+            (0, .9, False), (1, .5, True), (1, .8, False)]
+
     def test_hybrid_second_parent_alone_can_be_cited_below_the_leaderboard(self):
         c = self.controller()
         donor = row(17, .1, cand=16, purpose="import")

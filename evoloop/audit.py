@@ -204,8 +204,10 @@ def _parent_results(context: Dict[str, Any], runs: List[Dict[str, Any]], view: V
             if isinstance(parts, dict) and isinstance(parts.get(cid), str):
                 result.setdefault("parts_from", {})[cid] = parts[cid]
             if rid not in visible and view.full_value(parent) is not None:
-                context.setdefault("parent_results", []).append(
-                    {"run": rid, "candidate": cid, "score": parent["performance"]["score"]})
+                summary = {"run": rid, "candidate": cid, "score": parent["performance"]["score"]}
+                if cached_score(parent):
+                    summary["cached"] = True
+                context.setdefault("parent_results", []).append(summary)
                 visible.add(rid)
 
 
@@ -213,6 +215,31 @@ def analysis_results(view: View) -> List[Dict[str, Any]]:
     """Keep the saved analyst cursor in completion order, including historical imports."""
     seen = (r for r in view.ended() if r["performance"].get("status") != "not_run")
     return sorted(seen, key=lambda r: r.get("ended", 0))
+
+
+def _show_designs(context: dict, designer: Any, settings: dict) -> None:
+    """Show the committed open blocks once per candidate. Writer descriptions can refer to discarded drafts."""
+    allowed = space.open_blocks(designer.table, settings)
+    remaining = 12000
+    saved: Dict[str, dict] = {}
+    seen = set()
+    for row in context["results"] + context.get("parent_results", []) + context["leaderboard"]:
+        cid = row.get("candidate")
+        if isinstance(cid, str) and cid.isidentifier() and cid not in seen and remaining > 0:
+            seen.add(cid)
+            blocks = designer.blocks(cid)
+            if allowed and isinstance(blocks, dict) and all(isinstance(blocks.get(k), str) for k in allowed):
+                opened = {k: blocks[k] for k in allowed}
+                size = len(json.dumps(opened))
+                if size <= min(remaining, 1000):
+                    saved[cid] = opened
+                    remaining -= size
+        if row.get("change"):
+            summary = row.pop("change")
+            if cid not in saved:
+                row["unverified_writer_summary"] = summary
+    if saved:
+        context["recorded_blocks"] = saved
 
 
 def _change(store: Store, parent: dict, child: dict) -> Optional[tuple]:
@@ -263,7 +290,21 @@ def _replications(store: Store, view: View) -> List[dict]:
                 sources["frozen"], sources["adapter"], sources["command"])
 
     groups: Dict[str, List[dict]] = {}
-    for child in view.search_runs():
+    backgrounds: Dict[str, set] = {}
+
+    def record(change: tuple, pair: dict) -> str:
+        # Keep actual parent, child and gain. Only the comparison between alternatives is aligned.
+        kind, name, before, after = change
+        reverse = json.dumps((kind, name, after, before))
+        if reverse in groups:
+            groups[reverse].append(dict(pair, reversed=True))
+            return reverse
+        key = json.dumps(change)
+        groups.setdefault(key, []).append(pair)
+        return key
+
+    # The first completed comparison fixes the orientation, even when a lower ID finishes later.
+    for child in sorted(view.search_runs(), key=lambda r: r.get("ended") or 0):
         history = child["history"]
         rid = history.get("parent")
         parent = view.runs.get(rid) if isinstance(rid, str) else None
@@ -274,22 +315,33 @@ def _replications(store: Store, view: View) -> List[dict]:
             continue
         change = _change(store, parent, child)
         if change:
-            groups.setdefault(json.dumps(change), []).append({
+            pair = {
                 "lineage": lineage, "parent": parent["id"], "child": child["id"],
                 "before": parent["performance"]["score"], "after": child["performance"]["score"],
-                "gain": view.full_value(child) - view.full_value(parent)})
+                "gain": view.full_value(child) - view.full_value(parent)}
+            record(change, pair)
+            # Whole-block matches require distinct designs to differ in some other block.
+            # A literal edit can also recur against different backgrounds within one block.
+            if change[0] == "block":
+                edit = space.local_edit(change[2], change[3])
+                if edit:
+                    key = record(("fragment", change[1], *edit), pair)
+                    backgrounds.setdefault(key, set()).update(tuple(space.TOKEN.findall(text)) for text in change[2:])
 
     facts = []
     for edit, pairs in groups.items():
         if len({p["lineage"] for p in pairs}) < 2:
             continue
         ids = [p[key] for p in pairs for key in ("parent", "child")]
+        if edit in backgrounds and len(backgrounds[edit]) != len(ids):
+            # Repeating the same block, even respaced, cannot establish two different backgrounds.
+            continue
         runs = [view.runs[rid] for rid in ids]
         if (len({r.get("key") or r["candidate"] for r in runs}) != len(ids)
                 or any(protocol(r) != protocol(runs[0]) for r in runs)):
             continue
         sign = 1 if pairs[0]["gain"] > 0 else -1
-        smallest = min(sign * p["gain"] for p in pairs)
+        smallest = min(sign * (-p["gain"] if p.get("reversed") else p["gain"]) for p in pairs)
         if smallest <= view.noise or math.isclose(smallest, view.noise, rel_tol=1e-12):
             continue
         kind, name, old, new = json.loads(edit)
@@ -298,7 +350,16 @@ def _replications(store: Store, view: View) -> List[dict]:
         if len(detail) > 150:
             detail = "(edit %s)" % digest[:12]
         effect = "improved" if sign > 0 else "worsened"
-        statement = "The objective %s in separate lineages after changing %s %r %s." % (effect, kind, name, detail)
+        what = "text in block" if kind == "fragment" else kind
+        statement = "The objective %s in separate lineages after changing %s %r %s." % (effect, what, name, detail)
+        if any(p.get("reversed") for p in pairs):
+            better, worse = (new, old) if sign > 0 else (old, new)
+            if len(repr(better)) + len(repr(worse)) > 150:
+                better, worse = (ids[1], ids[0]) if sign > 0 else (ids[0], ids[1])
+                detail = "the version in %s over the version in %s" % (better, worse)
+            else:
+                detail = "%r over %r" % (better, worse)
+            statement = "Across separate lineages, the objective favored %s for %s %r." % (detail, what, name)
         facts.append(dict(statement=statement, evidence=ids, comparisons=pairs, edit=digest))
     return facts
 
@@ -313,8 +374,16 @@ def lessons(store: Store, view: View, facts: Optional[List[dict]] = None) -> Lis
         if facts is None:
             facts = _replications(store, view)
         fact = next((f for f in facts if f["edit"] == row.get("edit")), None)
+        if (fact and row.get("statement") != fact["statement"] and isinstance(row.get("evidence"), list)
+                and len(fact["comparisons"]) > len(row["comparisons"])):
+            # A later reverse comparison can confirm the finding while changing its wording.
+            original = view.subset(lambda r: r["id"] in row["evidence"])
+            fact = next((f for f in _replications(store, original) if f["edit"] == row.get("edit")), None)
         if fact and row.get("statement") == fact["statement"]:
             cited = [p for p in fact["comparisons"] if p in row["comparisons"]]
+            if cited != row["comparisons"]:
+                # Older records listed comparisons in launch order.
+                cited.sort(key=lambda p: order(view.runs[p["child"]]))
             if (len({p["lineage"] for p in cited}) >= 2 and cited == row["comparisons"]
                     and row.get("evidence") == [p[key] for p in cited for key in ("parent", "child")]):
                 continue
@@ -330,8 +399,9 @@ def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: D
     facts = _replications(store, view)
     new = {r["id"] for r in runs}
     context = {
-        "objective": settings["objective"], "noise_floor": view.noise,
+        "objective": settings["objective"], "noise_floor": view.noise, "current_period": view.period,
         "results": [{"run": r["id"], "candidate": r.get("candidate"), "lineage": r["history"].get("lineage"),
+                     "period": r.get("period", 0), "comparable": view.full_value(r) is not None,
                      "family": (view.models.get(r.get("model")) or {}).get("family"), "move": r["history"].get("move"),
                      "change": r["history"].get("change_summary"), "hypothesis": r["history"].get("hypothesis"),
                      "status": r["performance"].get("status"), "score": r["performance"].get("score"),
@@ -343,6 +413,7 @@ def analyse(store: Store, agents: Agents, designer: Any, view: View, settings: D
         "lessons_so_far": [{"id": l["id"], "statement": l["statement"], "status": l["status"]}
                            for l in lessons(store, view, facts)][-30:]}
     _parent_results(context, runs, view)
+    _show_designs(context, designer, settings)
     if settings["variation"].get("approaches") == "evolve":
         from . import approaches
         context["approaches"] = [{k: row[k] for k in ("id", "text", "by", "status", "designs", "finished", "win_rate")}
