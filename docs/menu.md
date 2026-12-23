@@ -331,10 +331,12 @@ Set with `agents.default_model`.
 
 | Option | What it does |
 |---|---|
-| `claude-opus-5-5` | Claude Opus 5.5. $4 in, $20 out per million tokens. Effort: low, medium, high, xhigh, max (its own default: medium). The current Opus. |
-| `claude-sonnet-5-5` | Claude Sonnet 5.5. $2 in, $10 out per million tokens. Effort: low, medium, high, xhigh, max (its own default: high). The current Sonnet: faster and cheaper. |
+| `claude-opus-5-5` | Claude Opus 5.5. $4 in, $20 out per million tokens. Effort: low, medium, high, xhigh, max (its own default: medium). The default Opus. |
+| `claude-sonnet-5-5` | Claude Sonnet 5.5. $2 in, $10 out per million tokens. Effort: low, medium, high, xhigh, max (its own default: high). The default Sonnet: faster and cheaper. |
 | `claude-haiku-5-5` | Claude Haiku 5.5. $0.1 in, $0.5 out per million tokens. Effort: low, medium, high, xhigh, max (its own default: medium). The cheapest; the price is for prompts up to 100K tokens. |
 | `claude-fable-5-2` | Claude Fable 5.2. $8 in, $40 out per million tokens. Effort: low, medium, high, xhigh, max (its own default: high). The most capable; single calls can take minutes. |
+| `claude-opus-5-6` | Claude Opus 5.6. $4 in, $20 out per million tokens. Effort: low, medium, high, xhigh, max (its own default: medium). Released 2026-12-21; the price of Opus 5.5; not offered or the default. |
+| `claude-sonnet-5-6` | Claude Sonnet 5.6. $2 in, $10 out per million tokens. Effort: low, medium, high, xhigh, max (its own default: medium). Released 2026-12-21; the price of Sonnet 5.5; not offered or the default. |
 | `claude-fable-5-1` | Claude Fable 5.1. $10 in, $50 out per million tokens. Effort: low, medium, high, xhigh, max (its own default: high). |
 | `claude-opus-5` | Claude Opus 5. $5 in, $25 out per million tokens. Effort: low, medium, high, xhigh, max (its own default: high). |
 | `claude-opus-4-8` | Claude Opus 4.8. $5 in, $25 out per million tokens. Effort: low, medium, high, xhigh, max (its own default: high). |
@@ -344,7 +346,7 @@ Set with `agents.default_model`.
 | `claude-sonnet-4-6` | Claude Sonnet 4.6. $3 in, $15 out per million tokens. Effort: low, medium, high, max (its own default: high). |
 | `claude-haiku-4-5` | Claude Haiku 4.5. $1 in, $5 out per million tokens. Effort: none. Takes no effort setting. |
 
-Claude Code and the Anthropic API default to `claude-opus-5-5`. Codex CLI and Antigravity CLI choose their own model unless you set `agents.default_model` or `agents.models` for a role. Codex CLI and Antigravity CLI use a call cap and report no dollar price. The list gives Anthropic API rates as of 2026-11-03. To override them or price an unlisted API model, set `agents.prices`.
+Claude Code and the Anthropic API default to `claude-opus-5-5`. Codex CLI and Antigravity CLI choose their own model unless you set `agents.default_model` or `agents.models` for a role. Codex CLI and Antigravity CLI use a call cap and report no dollar price. The list gives Anthropic API rates as of 2026-12-23. To override them or price an unlisted API model, set `agents.prices`.
 
 ## Effort
 

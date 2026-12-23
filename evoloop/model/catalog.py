@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple
 
-AS_OF = "2026-11-03"
+AS_OF = "2026-12-23"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 ALL = EFFORTS
 NO_XHIGH = ("low", "medium", "high", "max")
@@ -20,13 +20,17 @@ NO_XHIGH = ("low", "medium", "high", "max")
 # server-side fallback on a refusal is available for it.
 MODELS: Dict[str, Dict[str, Any]] = {
     "claude-opus-5-5": {"name": "Claude Opus 5.5", "input": 4.00, "output": 20.00, "efforts": ALL, "own_default": "medium",
-                        "fallbacks": True, "note": "the current Opus"},
+                        "fallbacks": True, "note": "the default Opus"},
     "claude-sonnet-5-5": {"name": "Claude Sonnet 5.5", "input": 2.00, "output": 10.00, "efforts": ALL, "own_default": "high",
-                          "fallbacks": True, "note": "the current Sonnet: faster and cheaper"},
+                          "fallbacks": True, "note": "the default Sonnet: faster and cheaper"},
     "claude-haiku-5-5": {"name": "Claude Haiku 5.5", "input": 0.10, "output": 0.50, "efforts": ALL, "own_default": "medium",
                          "fallbacks": False, "note": "the cheapest; the price is for prompts up to 100K tokens"},
     "claude-fable-5-2": {"name": "Claude Fable 5.2", "input": 8.00, "output": 40.00, "efforts": ALL, "own_default": "high",
                          "fallbacks": True, "note": "the most capable; single calls can take minutes"},
+    "claude-opus-5-6": {"name": "Claude Opus 5.6", "input": 4.00, "output": 20.00, "efforts": ALL, "own_default": "medium",
+                        "fallbacks": True, "note": "released 2026-12-21; the price of Opus 5.5; not offered or the default"},
+    "claude-sonnet-5-6": {"name": "Claude Sonnet 5.6", "input": 2.00, "output": 10.00, "efforts": ALL, "own_default": "medium",
+                          "fallbacks": True, "note": "released 2026-12-21; the price of Sonnet 5.5; not offered or the default"},
     "claude-fable-5-1": {"name": "Claude Fable 5.1", "input": 10.00, "output": 50.00, "efforts": ALL, "own_default": "high",
                          "fallbacks": True, "note": ""},
     "claude-opus-5": {"name": "Claude Opus 5", "input": 5.00, "output": 25.00, "efforts": ALL, "own_default": "high",
@@ -44,7 +48,7 @@ MODELS: Dict[str, Dict[str, Any]] = {
     "claude-haiku-4-5": {"name": "Claude Haiku 4.5", "input": 1.00, "output": 5.00, "efforts": (), "own_default": None,
                          "fallbacks": False, "note": "takes no effort setting"},
 }
-OFFERED = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")   # the current generation
+OFFERED = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")   # the models that setup offers; the rest of the list is priced but not offered
 
 
 def rates(model: Any, given: Optional[Dict[str, Any]] = None) -> Tuple[Optional[Dict[str, float]], str]:

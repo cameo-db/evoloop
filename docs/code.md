@@ -750,9 +750,9 @@ The Claude models this version knows: their ids, prices, and the effort levels e
 
 | Name | What it does |
 |---|---|
-| [`rates(model, given)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/catalog.py#L50) | A model's prices and where they come from: the brief's `agents.prices`, else this list, else none. |
-| [`effort_to_send(model, effort)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/catalog.py#L61) | The effort to put in a request, or None to leave it to the model: when none is set, when the setting is `model_default`, or when the model is known not to accept that level (the plan warns of it). |
-| [`fault(model, effort)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/catalog.py#L72) | Why this effort does not suit this model, when the model is known; None otherwise. |
+| [`rates(model, given)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/catalog.py#L54) | A model's prices and where they come from: the brief's `agents.prices`, else this list, else none. |
+| [`effort_to_send(model, effort)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/catalog.py#L65) | The effort to put in a request, or None to leave it to the model: when none is set, when the setting is `model_default`, or when the model is known not to accept that level (the plan warns of it). |
+| [`fault(model, effort)`](https://github.com/cameo-db/evoloop/blob/main/evoloop/model/catalog.py#L76) | Why this effort does not suit this model, when the model is known; None otherwise. |
 
 ## `model/claude_code.py` { #m-model-claude-code-py }
 

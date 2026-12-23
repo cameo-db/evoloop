@@ -123,7 +123,7 @@ The cost estimate prices an average writer call by the shares.
 ## Available models
 
 `evoloop menu models` prints this list. Prices are Anthropic's first-party API rates in dollars per
-million tokens as of 2026-11-03; they may have changed, and other platforms price separately.
+million tokens as of 2026-12-23; they may have changed, and other platforms price separately.
 
 | Model | Input | Output | Effort levels | Its own default |
 |---|---|---|---|---|
@@ -132,7 +132,9 @@ million tokens as of 2026-11-03; they may have changed, and other platforms pric
 | `claude-haiku-5-5` | $0.10 | $0.50 | low, medium, high, xhigh, max | medium |
 | `claude-fable-5-2` | $8 | $40 | low, medium, high, xhigh, max | high |
 
-[The menu](menu.md#models) lists the earlier models too.
+[The menu](menu.md#models) lists the other priced models too. That includes Claude Opus 5.6 and
+Sonnet 5.6, released on 2026-12-21 at the prices of Opus 5.5 and Sonnet 5.5: they are on the list so that
+their calls are priced, but setup does not offer them and neither is the default.
 
 - Another model. Any model id can be given. One that is not on the list is priced only if you give
   `agents.prices`, and its effort is sent as you set it.
@@ -176,8 +178,8 @@ What the agents will cost (an estimate, for 100 designs):
   in all       about 138 (125 to 164) calls, about 803,906 (650,814 to 1,054,334) tokens, about $6.18 ($4.02 to $9.45)
 
 The same search with another model for every role (agents.default_model; yours is claude-opus-5-5):
-  claude-opus-5-5      about $6.18 ($4.02 to $9.45)   ($4 in, $20 out per million tokens; the current Opus)
-  claude-sonnet-5-5    about $3.10 ($2.01 to $4.71)   ($2 in, $10 out per million tokens; the current Sonnet: faster and cheaper)
+  claude-opus-5-5      about $6.18 ($4.02 to $9.45)   ($4 in, $20 out per million tokens; the default Opus)
+  claude-sonnet-5-5    about $3.10 ($2.01 to $4.71)   ($2 in, $10 out per million tokens; the default Sonnet: faster and cheaper)
   claude-haiku-5-5     about $0.16 ($0.10 to $0.24)   ($0.1 in, $0.5 out per million tokens; the cheapest; the price is for prompts up to 100K tokens)
   claude-fable-5-2     about $12.39 ($8.04 to $18.87)   ($8 in, $40 out per million tokens; the most capable; single calls can take minutes)
 ```

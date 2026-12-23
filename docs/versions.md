@@ -54,6 +54,9 @@ On `main`, not yet in a tagged version.
 - Fixed: a change of training length made with no slot free began the new period with no reference fit.
 - Fixed: one design reporting NaN or infinity for a limited figure paused the whole search. It now
   rejects that design; three in a row pause the search.
+- The built-in price list was checked against Anthropic's published rates on 2026-12-23. No price
+  changed. Claude Opus 5.6 and Sonnet 5.6 (released 2026-12-21) were added so that their calls are
+  priced; setup still offers the 5.5 models and the default is still Opus 5.5.
 - Fixed: a review asked for while the run was stopping was dropped. It is kept until the run goes on.
 
 ### 0.2.1

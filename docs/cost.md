@@ -28,7 +28,7 @@ Each launch gets its own interval, subject to the search's remaining budget.
 ## Agent cost estimate
 
 `evoloop plan` estimates it before you confirm. For the built-in formula example at 100 designs, with
-the default model (Claude Opus 5.5, at the prices of 2026-11-03):
+the default model (Claude Opus 5.5, at the prices of 2026-12-23):
 
 ```
 What the agents will cost (an estimate, for 100 designs):
