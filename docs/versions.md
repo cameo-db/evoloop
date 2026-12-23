@@ -39,10 +39,29 @@ The pages for a version are also in its tag, under `docs/`.
 
 ## Changes
 
-### Since 0.2.1
+### Since 0.2.2
 
-On `main`, not yet in a tagged version.
+On `main`, not yet in a tagged version. Nothing yet.
 
+### 0.2.2
+
+23 December 2026.
+
+- **More coding agents can run the agents of a search.** Codex CLI and Antigravity CLI work as
+  backends beside Claude Code and the Anthropic API. A Claude Code sign-in failure is handled, and the
+  usage of a CLI call that failed is kept. [Models and prices](models.md)
+- **A search that is stopped and resumed keeps more.** Agent guidance, call budgets, analyst feedback,
+  strategy meetings that were refused, writer work and run deadlines are preserved across an
+  interruption.
+- **Analyst lessons are checked against the saved designs** and against edits that were replicated, and
+  writers are given duplicate feedback that has been verified. Duplicate warnings are limited to their
+  scope, and analyst evidence is checked across edits.
+- **Spend forecasts are corrected,** calls still in flight are counted in the estimates, and a refused
+  quota is reported with its reset.
+- **Warm starts and evaluations are separate:** a cached warm start is no longer counted as a fresh
+  evaluation, warm-start selection is fixed, and prior ABC proposals are checked.
+- Writer scheduling and reservations moved out of the controller into their own module. No behaviour
+  changed.
 - The figure of the loop on the home page, in the README and on [How it works](how-it-works.md) is
   redrawn with the controller at the centre. No behaviour changed.
 - Campaign recipes are now called [campaign protocols](campaigns/index.md), so that "recipe" means only a
