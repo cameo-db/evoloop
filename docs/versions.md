@@ -39,9 +39,26 @@ The pages for a version are also in its tag, under `docs/`.
 
 ## Changes
 
-### Since 0.2.2
+### Since 0.2.3
 
 On `main`, not yet in a tagged version. Nothing yet.
+
+### 0.2.3
+
+23 December 2026.
+
+- **Trained weights are kept by default.** Before 0.2.3 a search kept scores only: nothing asked about
+  weights, and a design wanted later had to be trained again. The new setting `evaluation.keep_weights` is
+  `all` (the default), a number K (the top K done designs by score; the folders of the rest are cleared) or
+  `none` (scores only). The adapter saves its best-epoch weights as `best.pt` in `EVO_CHECKPOINT_DIR`, and
+  each design's `performance.weights` records where. [Project contract](project-contract.md)
+- **The plan says which it is.** The "At a glance" block of `evoloop plan` has a `Weights:` line, and setup
+  asks the question, with "keep all" as the suggested answer and "No: scores only" as the explicit
+  alternative. `evoloop check` advises when an evaluator leaves no `best.pt`.
+- **Changed behaviour:** a brief written for an earlier version, which does not set `evaluation.keep_weights`,
+  now means `all`. An adapter that saves no `best.pt` keeps working and is advised; set
+  `evaluation.keep_weights: none` to keep scores only. The disk used is about the number of designs times the
+  size of one model.
 
 ### 0.2.2
 

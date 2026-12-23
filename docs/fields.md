@@ -168,6 +168,7 @@ Explained in [comparable](comparable.md).
 | <a id="evaluation-test_set"></a>`evaluation.test_set` | `"held_out"` | no | `held_out` when test scores are kept from the search. Recorded in the study file. |
 | <a id="evaluation-quick_check"></a>`evaluation.quick_check` | `null` | no | A command that tests a design in seconds. A design that fails it is not trained. |
 | <a id="evaluation-inherit_weights"></a>`evaluation.inherit_weights` | `false` | yes, and a new period begins | A child is handed its parent's checkpoint folder (EVO_PARENT_CHECKPOINT_DIR) so the adapter can start from the weights that fit. Changing it begins a new period. |
+| <a id="evaluation-keep_weights"></a>`evaluation.keep_weights` | `"all"` | yes | Whether the trained weights of finished designs are kept: all (the default), a number K (the top K done designs by score; the checkpoint folders of the rest are cleared), or none (scores only). The adapter saves its best-epoch weights as best.pt in EVO_CHECKPOINT_DIR. Independent of keep_checkpoints. |
 | <a id="evaluation-variables"></a>`evaluation.variables` | `{}` | yes, and a new period begins | Environment variables passed to every job, e.g. {PATIENCE: 5}: the adapter's own knobs. A change begins a new period. |
 
 ## budget

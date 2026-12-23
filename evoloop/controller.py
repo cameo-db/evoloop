@@ -607,6 +607,10 @@ class Controller:
             pass
         if since:
             perf["training_minutes"] = round(max(0.0, ended - float(since)) / 60.0, 3)
+        if self.settings["evaluation"].get("keep_weights", "none") != "none":
+            weights = os.path.join(self.checkpoint_dir(run), "best.pt")
+            if os.path.exists(weights):
+                perf["weights"] = weights      # where the leaderboard tools find this design's trained weights
         fields: Dict[str, Any] = {"performance": perf, "ended": time.time()}
         if since and not run.get("running_since"):
             # A fast job can finish between polls. Its backend or start log still knows when it began.
@@ -618,6 +622,31 @@ class Controller:
         if perf["status"] == "not_run":
             fields["charge"] = 0.0
         self.update(run["id"], **fields)
+        self.prune_weights()
+
+    def prune_weights(self) -> None:
+        """With `evaluation.keep_weights` a number K, only the K best done designs keep their checkpoint folder (the
+        adapter's best.pt); the folders of the other finished designs are cleared. A folder that a run still using it
+        needs is left, and with `inherit_weights` nothing is cleared: a child starts from its parent's folder."""
+        ev = self.settings["evaluation"]
+        keep = ev.get("keep_weights", "none")
+        if type(keep) is not int or ev.get("inherit_weights"):
+            return
+        sign = -1.0 if self.settings["objective"]["direction"] == "minimize" else 1.0
+        runs = [r for r in self.store.merged("runs").values() if "candidate" in r and "seed" in r]   # not an imported result
+        done = sorted((r for r in runs if (r.get("performance") or {}).get("status") == "done" and not cached_score(r)
+                       and finite_number(r["performance"].get("score"))), key=lambda r: -sign * float(r["performance"]["score"]))
+        wanted = {self.checkpoint_dir(r) for r in done[:keep]}
+        for r in runs:
+            folder = self.checkpoint_dir(r)
+            status = (r.get("performance") or {}).get("status")
+            if status not in ("done", "stopped_early", "invalid") or folder in wanted or not os.path.isdir(folder):
+                continue
+            if any((q.get("performance") or {}).get("status") not in ENDED and self.checkpoint_dir(q) == folder for q in runs):
+                continue
+            shutil.rmtree(folder, ignore_errors=True)
+            if (r.get("performance") or {}).get("weights"):
+                self.update(r["id"], performance={"weights": None})
 
     def screen(self, run: Dict[str, Any], view: View) -> None:
         """A run is compared, part way, with the runs before it at the same point, and one clearly in the lower

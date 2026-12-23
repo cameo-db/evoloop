@@ -238,6 +238,7 @@ FIELDS: Dict[str, str] = {
                                              "a longer run can continue a checkpoint.",
     "evaluation.keep_checkpoints": "Whether the adapter keeps checkpoints that a later run can continue.",
     "evaluation.inherit_weights": "A child is handed its parent's checkpoint folder (EVO_PARENT_CHECKPOINT_DIR) so the adapter can start from the weights that fit. Changing it begins a new period.",
+    "evaluation.keep_weights": "Whether the trained weights of finished designs are kept: all (the default), a number K (the top K done designs by score; the checkpoint folders of the rest are cleared), or none (scores only). The adapter saves its best-epoch weights as best.pt in EVO_CHECKPOINT_DIR. Independent of keep_checkpoints.",
     "evaluation.on_length_change": "When the run length changes: auto, continue, rerun, or compare_anyway.",
     "evaluation.leaders_refit": "When a new period begins: how many lineages' leaders are fitted again.",
     "evaluation.test_set": "`held_out` when test scores are kept from the search. Recorded in the study file.",

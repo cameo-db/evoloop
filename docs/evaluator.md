@@ -114,7 +114,9 @@ job.finish(
 ```
 
 The best weights are saved apart from the latest ones, so an epoch that diverges does not cost the run
-the score it had reached.
+the score it had reached. Saved as `best.pt` in `job.path`, they are also what `evaluation.keep_weights`
+keeps after the search (all designs, or the top K): a search records scores only, so an adapter that
+does not save them leaves a design's weights to be trained again.
 
 ## Interruptions
 

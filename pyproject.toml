@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "evoloop"
-version = "0.2.2"
+version = "0.2.3"
 description = "Evolutionary search over marked code blocks, with language-model agents writing the designs: strategy, harness, schedule and search space chosen per run and changeable while it runs"
 requires-python = ">=3.9"
 license = {text = "MIT"}

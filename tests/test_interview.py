@@ -72,6 +72,7 @@ def test_the_terminal_walk_through(tmp_path):
                "stopped early": ["2"], "Which parts of the code": ["wrong", ""], "How much of the search": ["b", "3"],
                "How long is one training run": ["25"], "differ between two fits": ["0.01"], "about the baseline": [""],
                "fitting a design a second time": [""],          # Enter: each design is fitted once, the default
+               "trained weights of every finished design": [""],   # Enter: keep all, the default
                "at the same time": ["4"], "Where do the training jobs run": [""], "How are the agents called": [""],
                "When should the agents be reviewed": ["q"]}
     assert not interview.run(folder, answerer(said, replies), said.append)

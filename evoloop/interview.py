@@ -166,6 +166,18 @@ QUESTIONS: List[Dict[str, Any]] = [
             "of many single fits is optimistic. That many evaluations are held back from the budget, so the search "
             "itself stops that much sooner: 5 in a budget of 100 leave 95 for the search.",
      "when": {"evaluation.repeats": ["choose"]}},
+    {"field": "evaluation.keep_weights", "section": "Training runs", "title": "Keeping the trained weights", "kind": "choice", "other": True,
+     "question": "The search keeps the trained weights of every finished design unless you say otherwise. Keep all of them, only the best few, or none?",
+     "why": "The default is to keep them all. Without saved weights a search keeps scores only: ask later for a design's "
+            "weights and the only way to get them is to train it again. The adapter has to save its best-epoch weights as "
+            "`best.pt` in EVO_CHECKPOINT_DIR. The disk used is about the number kept times the size of one model, "
+            "so 200 models of 180 MB are 36 GB, and the top 10 are 1.8 GB. Type a number to keep that many.",
+     "choices": [{"value": "all", "label": "Keep all (the default)",
+                  "description": "Every design's weights stay: the most disk, nothing to train again."},
+                 {"value": 10, "label": "Keep the top 10",
+                  "description": "The best 10 finished designs by score keep their weights; the folders of the others are cleared as they fall out."},
+                 {"value": "none", "label": "No: scores only",
+                  "description": "The adapter is not asked to save weights; a design that is wanted later is trained again."}]},
     {"field": "baseline.mode", "section": "Training runs", "title": "Baseline", "kind": "choice",
      "question": "What should be done about the baseline?", "why": "It is the reference every gain is measured against.",
      "choices": [{"value": "train", "label": "train", "description": "Fit the code as it stands, inside the search, as the first run."},
@@ -337,6 +349,8 @@ def record(brief: Dict[str, Any], field: str, value: Any) -> Optional[str]:
         value = metrics_from_text(value)      # typed as `name: how it is computed; name: ...`
     if field == "limits" and isinstance(value, str) and value != KEEP:
         value = limits_from_text(value)       # typed as `metric <= value; metric >= value`, or `none`
+    if field == "evaluation.keep_weights" and isinstance(value, str) and value.strip().isdigit():
+        value = int(value)                    # typed as a number of designs
     if field in ("evaluation.screen_keep", "data.fraction") and isinstance(value, str) and value != KEEP:
         try:
             value = 1.0 if value.strip().lower() in ("none", "no", "off") else float(value)

@@ -25,6 +25,8 @@ for step in range(state["step"] + 1, int(job.allowance) + 1):
         break
 job.finish(score=1.0 / state["step"])
 '''
+# The same, saving the best weights as evaluation.keep_weights (all, by default) asks.
+KEEPS = GOOD.replace("    job.save_state(state)\n", "    job.save_state(state)\n    open(job.path(\"best.pt\"), \"w\").write(\"weights\")\n")
 
 # Begins at step one whenever it is started, and does not read the request to stop.
 DEAF = '''
@@ -49,7 +51,7 @@ def evaluator(tmp_path, text, allowance=400, **answers):
 
 def test_an_evaluator_that_resumes_and_stops_passes(tmp_path):
     said = []
-    found = check.run(evaluator(tmp_path, GOOD), wait=60, say=said.append, poll=0.1)
+    found = check.run(evaluator(tmp_path, KEEPS), wait=60, say=said.append, poll=0.1)
     assert found["ok"] and found["reports"] and found["resumes"] is True and found["stops"] is True and not found["advice"]
     text = "\n".join(said)
     assert "it resumes" in text and "with a score of" in text and said[-2] == "The evaluator does what a search needs."
@@ -112,3 +114,10 @@ def test_check_requires_the_same_valid_score_as_the_controller():
     for score in (True, False, float("nan"), float("inf"), "1.0", None):
         assert not check.scored({"valid": True, "score": score})
     assert not check.scored({"valid": "false", "score": 1.0})
+
+
+def test_a_search_that_keeps_weights_is_told_when_the_evaluator_leaves_no_best_pt(tmp_path):
+    found = check.run(evaluator(tmp_path / "a", GOOD), wait=60, say=lambda line: None, poll=0.1)        # keep_weights: all
+    assert found["ok"] and any("best.pt" in a for a in found["advice"])
+    found = check.run(evaluator(tmp_path / "b", GOOD, evaluation__keep_weights="none"), wait=60, say=lambda line: None, poll=0.1)
+    assert found["ok"] and not any("best.pt" in a for a in found["advice"])

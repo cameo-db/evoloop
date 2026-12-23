@@ -25,6 +25,7 @@ absolute path from the evaluator.
 | `EVO_ALLOWANCE` | the length of this run, in your own unit |
 | `EVO_DATA_FRACTION` | the share of the training data to use (`data.fraction`) |
 | `EVO_CHECKPOINT_DIR` | a folder kept for this design, seed and period: the same run started again finds its checkpoint there |
+| `EVO_CHECKPOINT_DIR`, `best.pt` | with `evaluation.keep_weights` (`all`, the default, or a number K for the top K done designs by score; `none` asks for nothing): save the best-epoch weights as `best.pt` in that folder. The folder of every other finished design is cleared; the path is recorded as `performance.weights`. Independent of `evaluation.keep_checkpoints` |
 | `EVO_RESTART_COUNT` | 0 on the first start; above 0 when the run was started again after the machine ended it |
 | `EVO_DEADLINE` | on a cluster: the time (seconds since 1970) at which this start of the job reaches its time limit |
 | `EVO_CONTINUE_FROM` | set when the run is to continue an earlier run's checkpoint (after the run length was raised) |

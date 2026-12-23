@@ -77,6 +77,11 @@ def run(folder: str, wait: float = 1800.0, say: Callable[[str], None] = print, p
     def close(line: str) -> Dict[str, Any]:
         if going():
             backend.cancel(job)
+        if settings["evaluation"].get("keep_weights", "none") != "none" and found["reports"] \
+                and not os.path.exists(os.path.join(kept, "best.pt")):
+            found["advice"].append("evaluation.keep_weights is set, but no best.pt was left in EVO_CHECKPOINT_DIR: save the "
+                                   "best-epoch weights there (`torch.save(net.state_dict(), job.path(\"best.pt\"))`), or the "
+                                   "search ends with scores and no weights.")
         say(line)
         for advice in found["advice"]:
             say("  - " + advice)

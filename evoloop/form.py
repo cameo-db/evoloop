@@ -95,6 +95,10 @@ DEFAULTS: Dict[str, Any] = {
                    "leaders_refit": 4, "test_set": "held_out", "quick_check": None,
                    # A child is handed its parent's checkpoint folder (EVO_PARENT_CHECKPOINT_DIR) to start from.
                    "inherit_weights": False,
+                   # The adapter saves its best-epoch weights as best.pt in EVO_CHECKPOINT_DIR. all (the default): every
+                   # design's are kept; a number K: only the top K done designs' (the rest are cleared); none: nothing is
+                   # asked of it and a search keeps scores only. The plan says which of the three is in force.
+                   "keep_weights": "all",
                    # Passed to every job as environment variables, e.g. {PATIENCE: 5, MIN_GAIN: 0.001}: what the adapter reads
                    # beside the run length. A change begins a new period, like a change of the run length.
                    "variables": {}},
@@ -160,7 +164,7 @@ CHOICES = {"objective.direction": ("maximize", "minimize"), "strategy.mechanism"
 LIVE = ("schedule.", "limits", "strategist.", "population.", "crossover.", "variation.", "harness.", "strategy.", "space.", "audit.", "budget.",
         "compute.max_running", "compute.time_limit", "compute.qos", "compute.partition", "compute.gpus", "compute.max_waiting", "compute.refresh_waiting",
         "compute.gpu_type", "compute.larger_gpu_type",
-        "evaluation.screen_", "evaluation.ladder", "evaluation.recheck_every", "evaluation.retire_recheck", "evaluation.final_refits", "evaluation.speciality_metrics", "evaluation.metrics", "evaluation.test_metrics", "evaluation.on_length_change",
+        "evaluation.screen_", "evaluation.keep_weights", "evaluation.ladder", "evaluation.recheck_every", "evaluation.retire_recheck", "evaluation.final_refits", "evaluation.speciality_metrics", "evaluation.metrics", "evaluation.test_metrics", "evaluation.on_length_change",
         "evaluation.leaders_refit", "agents.models", "agents.writer_mix", "agents.default_model", "agents.effort", "agents.efforts", "agents.fallbacks", "agents.prices",
         "report.", "run.")
 # These change what a score means. They may change too, and then a new period begins: the leaders are fitted again
@@ -473,7 +477,7 @@ def check_value(path: str, value: Any) -> Optional[str]:
             return "%s must be a number" % path
         if isinstance(default, list) and path != "compute.qos" and not isinstance(value, list):
             return "%s must be a list" % path
-        if isinstance(default, str) and path not in ("audit.reviews", "audit.review_roles", "space.settings") \
+        if isinstance(default, str) and path not in ("audit.reviews", "audit.review_roles", "space.settings", "evaluation.keep_weights") \
                 and not isinstance(value, str):
             return "%s must be text" % path
     if path in ("compute.gpus", "compute.max_running", "compute.max_waiting", "agents.max_concurrent_calls",
@@ -516,6 +520,8 @@ def check_value(path: str, value: Any) -> Optional[str]:
         return "evaluation.noise_fits must be 0, or the number of fits of the baseline to measure the noise from (2 or more)"
     if path == "evaluation.screen_keep" and not (number and 0 < value <= 1):
         return "evaluation.screen_keep must be above 0 and at most 1"
+    if path == "evaluation.keep_weights" and not (value in ("none", "all") or (type(value) is int and value > 0)):
+        return "evaluation.keep_weights must be none, all, or a whole number above 0 (the top designs whose weights are kept)"
     if path == "evaluation.variables" and value not in EMPTY:
         import re as _re
         if not isinstance(value, dict) or not all(isinstance(k, str) and _re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k)
@@ -694,6 +700,9 @@ def warnings(settings: Dict[str, Any]) -> List[str]:
     if settings["evaluation"].get("inherit_weights") and not settings["evaluation"].get("keep_checkpoints"):
         out.append("evaluation.inherit_weights needs the adapter to keep checkpoints: set evaluation.keep_checkpoints, "
                    "or a child finds nothing to start from")
+    if type(settings["evaluation"].get("keep_weights")) is int and settings["evaluation"].get("inherit_weights"):
+        out.append("evaluation.keep_weights is a number but inherit_weights is on: a child starts from its parent's folder, so "
+                   "no folder is cleared and every design's weights stay (as with keep_weights: all)")
     if settings["variation"].get("approaches") == "fixed" and not settings["variation"].get("approach_seeds"):
         out.append("variation.approaches is fixed but variation.approach_seeds is empty: there is nothing to hand out")
     if settings["variation"].get("approaches") == "evolve" and settings["harness"]["level"] == "minimal":
@@ -779,6 +788,16 @@ def tracked_columns(settings: Dict[str, Any]) -> List[str]:
     return out + ["test.%s" % name for name in (ev.get("test_metrics") or {})]
 
 
+def weights_policy(keep: Any) -> str:
+    """One plain sentence on whether the search keeps trained weights, for the plan."""
+    where = "best.pt in EVO_CHECKPOINT_DIR, which the adapter has to save"
+    if keep == "none":
+        return "NOT kept: scores only. A design wanted later is trained again (evaluation.keep_weights)"
+    if type(keep) is int:
+        return "kept for the top %d done designs by score (%s); the others are cleared (evaluation.keep_weights)" % (keep, where)
+    return "kept for every design (%s); disk used is the number of designs times one model (evaluation.keep_weights)" % where
+
+
 def at_a_glance(settings: Dict[str, Any], *, metric_named: bool = False) -> List[str]:
     """What this search will actually do, in a few lines: what is optimized, who writes the designs, which agent
     roles run, how designs are selected and stopped, and what a later choice changed in an earlier one."""
@@ -828,6 +847,7 @@ def at_a_glance(settings: Dict[str, Any], *, metric_named: bool = False) -> List
         out.append("  Data:            %s%s%s" % (
             data.get("name") or "not named", "; split: %s" % data["splits"] if data.get("splits") else "",
             "; each run uses %g%% of the training data" % (100 * share) if share != 1 else ""))
+    out.append("  Weights:         %s" % weights_policy(settings["evaluation"].get("keep_weights", "none")))
     place = settings.get("_site")
     compute = settings["compute"]
     block = compute["scheduler"] == "slurm" and compute.get("allocation") == "block"
