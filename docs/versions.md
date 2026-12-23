@@ -48,6 +48,11 @@ On `main`, not yet in a tagged version.
 - A controller turn that takes over a minute is reported, with the step the time went on, in the
   controller's log, in `status.json` and by `evoloop status`. `evoloop status` also says when the
   status has not been rewritten for ten minutes. [A search that looks stuck](steering.md#a-search-that-looks-stuck)
+- Fixed: three failed agent calls that reported no usage paused a dollar-capped run for a missing price.
+- Fixed: a change of training length made with no slot free began the new period with no reference fit.
+- Fixed: one design reporting NaN or infinity for a limited figure paused the whole search. It now
+  rejects that design; three in a row pause the search.
+- Fixed: a review asked for while the run was stopping was dropped. It is kept until the run goes on.
 
 ### 0.2.1
 

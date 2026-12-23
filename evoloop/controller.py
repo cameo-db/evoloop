@@ -37,6 +37,7 @@ def _spread(values: List[float]) -> Optional[float]:
 
 
 STALL = 8   # designs refused in a row, with nothing running, before the run stops as stalled
+NOT_FINITE = 3   # results in a row with NaN or infinity for a limited figure before the search pauses over it
 SLOW_TURN = 60.0   # seconds one turn may take before it is reported: nothing is started or collected during a turn
 
 
@@ -533,10 +534,32 @@ class Controller:
         # Outside a limit (seen on a progress line, in the result, or said by the adapter): rejected, not broken.
         # A limit on a figure the result does not carry cannot be kept: the design is not scored, and the run comes to
         # rest until the adapter reports the figure or the limit is taken away. (Progress lines may lack it.)
-        absent = [m for m in (self.settings.get("limits") or {}) if m not in figures] if ok else []
-        if absent and not run.get("rejecting"):
-            self.unmeasured = sorted(set(self.unmeasured) | set(absent))
-            run = dict(run, rejecting="the limit on %s cannot be checked without a finite numeric measurement" % ", ".join(absent))
+        limits = self.settings.get("limits") or {}
+        # NaN or infinity for a limited figure is taken as this design's own failure (a degenerate fit) and rejects
+        # it alone. NOT_FINITE such results in a row are taken as the adapter's fault, and pause the search as a
+        # missing figure does: otherwise an adapter that always reports NaN would spend the budget on rejections.
+        bad = self.not_finite(result) if ok else []
+        broken = [m for m in limits if m in bad]
+        streaks = self.state.setdefault("not_finite", {})
+        for metric in (limits if ok else []):
+            if metric in broken:
+                streaks[metric] = int(streaks.get(metric) or 0) + 1
+            elif metric in figures:
+                streaks[metric] = 0          # a finite value: the adapter does measure it
+        persistent = [m for m in broken if streaks[m] >= NOT_FINITE]
+        for metric in persistent:
+            streaks[metric] = 0          # counted afresh when the run goes on
+        if persistent:   # whatever else is said of this design (a progress line may already have rejected it)
+            self.unmeasured = sorted(set(self.unmeasured) | set(persistent))
+        absent = [m for m in limits if m not in figures and m not in broken] if ok else []
+        if not run.get("rejecting"):
+            if absent:
+                self.unmeasured = sorted(set(self.unmeasured) | set(absent))
+            unchecked = [m for m in limits if m in absent or m in persistent]
+            if unchecked:
+                run = dict(run, rejecting="the limit on %s cannot be checked without a finite numeric measurement" % ", ".join(unchecked))
+            elif broken:
+                run = dict(run, rejecting="%s is not a finite number in this design's result" % ", ".join(broken))
         rejected = run.get("rejecting") or (self.over_limit(figures) if ok else None) or (
             str(result.get("rejected")) if isinstance(result, dict) and not result.get("valid") and result.get("rejected") else None)
         if rejected:
@@ -686,6 +709,21 @@ class Controller:
         if isinstance(speed, dict) and finite_number(speed.get("examples_per_s")):
             out["examples_per_s"] = speed["examples_per_s"]
         return out
+
+    @classmethod
+    def not_finite(cls, result: Any) -> List[str]:
+        """The figures a limit can name for which a result gives no usable value (see `measures`) and does give a
+        number that is not finite (NaN, infinity). A figure that is missing, or is not a number at all, is not
+        listed: that is the adapter's fault at once."""
+        if not isinstance(result, dict):
+            return []
+        usable = cls.measures(result)
+        diag = result.get("diagnostics") if isinstance(result.get("diagnostics"), dict) else {}
+        speed = result.get("inference_speed") if isinstance(result.get("inference_speed"), dict) else {}
+        given = [(k, v) for k, v in diag.items() if k != "hidden"]
+        given += [("parameters", result.get("parameters")), ("examples_per_s", speed.get("examples_per_s"))]
+        return sorted({name for name, value in given
+                       if name not in usable and type(value) in (int, float) and not finite_number(value)})
 
     def over_limit(self, figures: Dict[str, Any]) -> Optional[str]:
         for metric, bound in (self.settings.get("limits") or {}).items():
@@ -996,7 +1034,16 @@ class Controller:
         by_lineage = {}
         for cand in old.scored():
             by_lineage.setdefault(cand["lineage"], cand["id"])
-        leaders = list(by_lineage.values())[:min(slots, int(ev["leaders_refit"]))]
+        wanted = list(by_lineage.values())[:int(ev["leaders_refit"])]
+        leaders = wanted[:max(0, slots)]
+        if wanted and not leaders:
+            # No slot is free for even one reference fit (the budget is spent, or the run is draining). Begun now,
+            # the period would have nothing to compare its designs with and the old leaders would never be fitted
+            # at the new length. It is tried again at every turn, with the leaders as they stand then.
+            if self.state.get("screen_period") != period:   # the pools of the old length do not apply to the new one
+                self.state.update(screen={}, screen_period=period)
+                self._save_state()
+            return 0
         for cand in leaders:
             run = self.designer.again(view, cand, "reference", int(ev["seed"]), self.settings, period=period)
             if resume:
@@ -1005,7 +1052,9 @@ class Controller:
             self.queue(run)
         self.ledger({"kind": "period", "period": period, "leaders": leaders,
                      "how": "continued from checkpoints" if resume else "fitted again"})
-        self.state.update(screen={}, period=period)
+        if self.state.get("screen_period") != period:   # already emptied if the period had to wait for a slot
+            self.state["screen"] = {}
+        self.state.update(period=period, screen_period=period)
         self._save_state()
         return len(leaders)
 
@@ -1038,8 +1087,10 @@ class Controller:
             self.state["review_at"] = spent
             self.state["reviewed"].append(max(due))
             self.review(view, "at %d%% of the budget" % round(100 * max(due)))
-        asked = self.state.pop("review_now", None)
-        if asked:
+        asked = self.state.get("review_now")
+        if asked and self._can_advise("review", asked=True):
+            # One that cannot be made now (the run is draining, calls are paused) is kept for when the run goes on.
+            self.state.pop("review_now")
             self.review(view, "asked for by the person", asked if isinstance(asked, list) else None, asked=True)
 
     # --- fits of a design that already has one ---------------------------------------------------

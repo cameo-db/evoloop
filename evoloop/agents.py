@@ -293,7 +293,12 @@ class Agents:
         self._recorded += 1
         cost = call.get("cost_usd")
         self.dollars += float(cost or 0)
-        if cost is None and self.holder["settings"]["agents"]["backend"] != "stub":
+        # A call the dollar cap cannot see is one for which the backend reported usage (a model, tokens) but no cost.
+        # A call that failed before the backend reported anything (a timeout, retries used up) is not one: counting
+        # those paused a capped run for a missing price after three ordinary failures.
+        tokens = call.get("tokens") if isinstance(call.get("tokens"), dict) else {}
+        reported = "error" not in call or bool(call.get("model")) or any(tokens.get(side) for side in ("in", "out"))
+        if cost is None and reported and self.holder["settings"]["agents"]["backend"] != "stub":
             self.unpriced += 1
 
     def _sync_calls(self) -> None:

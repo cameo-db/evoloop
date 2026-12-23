@@ -97,7 +97,9 @@ setting that moved with it.
 trained for 50 epochs is not comparable with one trained for 30. So a new *period* begins:
 
 - The best design of each of the `evaluation.leaders_refit` leading lineages is trained under the new
-  setting. These are the references for the new period.
+  setting. These are the references for the new period. If no slot is free for even one of them (the
+  budget is spent, or the run is stopping), the period does not begin until one is, for instance after
+  you raise the budget.
 - Earlier scores stay in the record and still feed the agents' lessons. They no longer decide
   selection.
 
@@ -195,7 +197,8 @@ evoloop set mysearch --name r1 'limits={"parameters": {"max": 20000000}, "exampl
 - A limit must be measurable. If a result does not report a figure that a limit names, the design is rejected
   and the run pauses, saying which figure is missing. Make the evaluator report it, or remove the
   limit, and continue the run. A limit is never skipped because its figure is absent. (Progress lines may lack
-  it: only the final result must carry it.)
+  it: only the final result must carry it.) A figure reported as NaN or infinity rejects that design
+  alone; three such results in a row are treated as a missing figure and pause the run.
 - A design outside a limit is **rejected**: it gets no score and is not charged, up to
   `budget.max_uncounted_rejections` (50); it is not a failure and does not count toward a stall.
 - A run whose progress lines already show it outside a limit is stopped there, not trained to the end.
